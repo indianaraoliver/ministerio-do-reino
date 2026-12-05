@@ -24,6 +24,7 @@ const MODALIDADES = [
   { id:'preparacao',  nome:'Preparação',   emo:'📝', cor:'var(--m-preparacao)' },
   { id:'deslocamento',nome:'Deslocamento', emo:'🚗', cor:'var(--m-deslocamento)' },
   { id:'informal',    nome:'Informal',     emo:'💬', cor:'var(--m-informal)' },
+  { id:'mensagem',    nome:'Mensagem',     emo:'📱', cor:'var(--m-mensagem)' },   // informal intencional: tempo separado p/ mensagens e ligações
 ];
 const modById = id => MODALIDADES.find(m=>m.id===id) || MODALIDADES[0];
 // ícone visual (SVG quando houver, senão emoji). O emoji fica para textos puros (ex.: WhatsApp).
