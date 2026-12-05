@@ -51,6 +51,7 @@ const defaultState = () => ({
   abono:{},      // { 'YYYY-MM': minutos }  horas abonadas (creditadas por doença)
   sick:{},       // { 'YYYY-MM': 'observação' }  meses com observação de doença no relatório
   routine:{ tasks:[], prog:{}, temas:{} },  // rotina espiritual (atividades, progresso, temas de estudo)
+  goals:{ items:[], seeded:false },          // metas do ano (lembretes)
   meta:{ lastReportMonth:'', lastNudge:'' }
 });
 let S = load();
@@ -166,13 +167,13 @@ function chromeEl(){ let c=document.getElementById('chrome'); if(!c){ c=document
 function render(){
   applyTheme();
   if(!S.settings.onboardingDone){ renderOnboarding(); chromeEl().innerHTML=''; return; }
-  const views = { timer:viewTimer, agenda:viewAgenda, rotina:viewRotina, ano:viewAno, contatos:viewContatos, stats:viewStats };
+  const views = { timer:viewTimer, agenda:viewAgenda, rotina:viewRotina, metas:viewMetas, ano:viewAno, contatos:viewContatos, stats:viewStats };
   const view = views[route] || viewTimer;
   app().innerHTML = topbar() + `<div class="screen">${view()}</div>`;
   chromeEl().innerHTML = nav() + fabFor();   // barra e botão + no nível da página (ficam fixos de verdade)
   const act=document.querySelector('.nav a.active'); if(act) try{ act.scrollIntoView({inline:'center',block:'nearest'}); }catch(e){}
   bindCommon();
-  const bind = { timer:bindTimer, agenda:bindAgenda, rotina:bindRotina, ano:bindAno, contatos:bindContatos, stats:()=>{} }[route];
+  const bind = { timer:bindTimer, agenda:bindAgenda, rotina:bindRotina, metas:bindMetas, ano:bindAno, contatos:bindContatos, stats:()=>{} }[route];
   bind && bind();
   checkBanners();
 }
@@ -180,7 +181,8 @@ function render(){
 function topbar(){
   const titles={ timer:['Ministério do Reino','Registre seu tempo com alegria 💛'],
                  agenda:['Minha Agenda','Programe suas modalidades'],
-                 rotina:['Minha Rotina','Constância nas coisas espirituais 🌱'],
+                 rotina:['Minha Rotina','Constância no espiritual, no corpo e na mente 🌱'],
+                 metas:['Minhas Metas','O que eu quero viver neste ano 🌟'],
                  ano:['Ano de Serviço','Rumo às '+metaAno()+' horas'],
                  contatos:['Estudos e Revisitas','Cuide de cada pessoa'],
                  stats:['Estatísticas','Equilíbrio no serviço'] };
@@ -188,7 +190,7 @@ function topbar(){
   return `<div class="topbar"><span class="crown">👑</span><h1>${t}</h1><div class="sub">${s}</div></div>`;
 }
 function nav(){
-  const items=[['timer','⏱️','Início'],['agenda','📅','Agenda'],['rotina','📋','Rotina'],['ano','🎯','Ano'],['contatos','👥','Pessoas'],['stats','📊','Balanço']];
+  const items=[['timer','⏱️','Início'],['agenda','📅','Agenda'],['rotina','📋','Rotina'],['metas','🌟','Metas'],['ano','🎯','Ano'],['contatos','👥','Pessoas'],['stats','📊','Balanço']];
   return `<div class="nav">${items.map(([r,i,l])=>
     `<a data-go="${r}" class="${route===r?'active':''}"><span class="ico">${i}</span>${l}</a>`).join('')}</div>`;
 }
@@ -264,6 +266,7 @@ function viewTimer(){
     <div class="progress" style="margin-top:12px"><span style="width:${foco.pct}%"></span></div>
   </div>
 
+  ${goalReminderHTML()}
   <div class="section-title">Hoje</div>
   ${sessionsHTMLdia(todayISO()) || `<div class="card flat empty"><span class="emo">🕊️</span>Nenhum registro hoje ainda.<br>Toque em <b>Iniciar</b> quando começar seu serviço.</div>`}
   `;
@@ -700,8 +703,22 @@ function sheetHistoric(monthKey){
 }
 
 /* ================================================================
-   TELA — ROTINA ESPIRITUAL
+   TELA — ROTINA (espiritual, física e mental) + CALENDÁRIO
    ================================================================ */
+// Áreas da vida usadas na Rotina e nas Metas
+const AREAS = {
+  espiritual:{ nome:'Espiritual',         emo:'🙏', cor:'#9b7fd4', bg:'#efe7fb' },
+  fisico:    { nome:'Física',             emo:'💪', cor:'#4fb487', bg:'#e2f4ea' },
+  mental:    { nome:'Mental e emocional', emo:'🧠', cor:'#5a9fd6', bg:'#e3eff9' },
+};
+const areaOf = k => AREAS[k] || AREAS.espiritual;
+const DOWK = ['dom','seg','ter','qua','qui','sex','sab'];
+const DOWK_SEG = ['seg','ter','qua','qui','sex','sab','dom'];
+const EMOS_AREA = { espiritual:['⭐','📖','🙏','🕊️','📘','✍️','🎤'], fisico:['🏃','💪','🚶','🏋️','🧘','🥗','💧'], mental:['🧠','🧘','💗','🗣️','📓','🌙','🌿'] };
+let rotRef = new Date();     // semana/mês exibido no calendário da rotina
+let rotSel = null;           // dia selecionado na visão mensal
+let rotCat = 'todas';        // filtro de área no calendário
+
 function ensureRoutine(){
   if(!S.routine) S.routine={tasks:[],prog:{},temas:{}};
   if(!S.routine.prog) S.routine.prog={};
@@ -710,8 +727,10 @@ function ensureRoutine(){
   if(!S.routine.tasks || !S.routine.tasks.length){ S.routine.tasks=ROTINA_PADRAO.map(t=>Object.assign({},t)); changed=true; }
   // sincroniza nomes/ícones/prazos das atividades padrão (mantém ids e progresso)
   ROTINA_PADRAO.forEach(def=>{ const t=S.routine.tasks.find(x=>x.id===def.id);
-    if(t){ if(t.nome!==def.nome){t.nome=def.nome;changed=true;} if(t.emo!==def.emo){t.emo=def.emo;changed=true;}
+    if(t){ if(t.nome!==def.nome){t.nome=def.nome;changed=true;}
       if(def.prazo && t.prazo!==def.prazo && !t.dia){t.prazo=def.prazo;changed=true;} } });
+  // atividades antigas viram da área espiritual
+  S.routine.tasks.forEach(t=>{ if(!t.cat){ t.cat='espiritual'; changed=true; } if(t.freq==='dias' && !Array.isArray(t.dias)){ t.dias=[]; changed=true; } });
   if(changed) save();
 }
 function startOfWeek(d){ const x=new Date(d.getFullYear(),d.getMonth(),d.getDate()); const dow=(x.getDay()+6)%7; x.setDate(x.getDate()-dow); return x; } // segunda
@@ -719,27 +738,70 @@ function weekKeyOf(d){ return toISO(startOfWeek(d)); }
 function weekDaysOf(d){ const s=startOfWeek(d); return Array.from({length:7},(_,i)=>{ const x=new Date(s); x.setDate(s.getDate()+i); return toISO(x); }); }
 function rProg(id,key){ return (S.routine.prog[id+'|'+key])||0; }
 function rSet(id,key,v){ if(v<=0) delete S.routine.prog[id+'|'+key]; else S.routine.prog[id+'|'+key]=v; save(); }
-function monthDaysElapsed(ref){ const t=new Date(); return (t.getFullYear()===ref.getFullYear()&&t.getMonth()===ref.getMonth())? t.getDate() : new Date(ref.getFullYear(),ref.getMonth()+1,0).getDate(); }
-function monthDoneDays(id,ref){ const y=ref.getFullYear(),m=ref.getMonth(),dim=new Date(y,m+1,0).getDate(); let c=0; for(let d=1;d<=dim;d++){ if(rProg(id,`${y}-${pad(m+1)}-${pad(d)}`)>=1) c++; } return c; }
+
+/* ----- regras de quando cada atividade acontece ----- */
+const isDayTask = t => t.freq==='diario' || t.freq==='dias';       // marcada dia a dia
+const dowKeyISO = iso => DOWK[parseISO(iso).getDay()];
+function rOccurs(t,iso){                                             // a atividade aparece neste dia do calendário?
+  if(t.freq==='diario') return true;
+  if(t.freq==='dias') return (t.dias||[]).includes(dowKeyISO(iso));
+  return !!t.dia && t.dia===dowKeyISO(iso);                          // semanal com dia fixo
+}
+function rDone(t,iso){
+  if(isDayTask(t)) return rProg(t.id,iso)>=1;
+  return rProg(t.id,weekKeyOf(parseISO(iso)))>=(t.partes||1);
+}
+function rToggle(t,iso){
+  if(isDayTask(t)){ rSet(t.id,iso, rProg(t.id,iso)>=1?0:1); return; }
+  const wk=weekKeyOf(parseISO(iso)), parts=t.partes||1, d=rProg(t.id,wk);
+  rSet(t.id,wk, d>=parts?0:d+1);                                     // semanal em partes: avança 1 parte por toque
+}
+function freqLabel(t){
+  if(t.freq==='diario') return 'Diária';
+  if(t.freq==='dias') return (t.dias||[]).length ? DOWK_SEG.filter(d=>t.dias.includes(d)).map(d=>DOW_full(d).slice(0,3)).join(', ') : 'Escolha os dias';
+  return 'Semanal'+((t.partes||1)>1?' · '+t.partes+' partes':'');
+}
+// dias (ISO) do mês em que a atividade estava programada, até hoje
+function monthSchedDays(t,ref){ const y=ref.getFullYear(),m=ref.getMonth(); const tt=new Date();
+  const last=(tt.getFullYear()===y&&tt.getMonth()===m)?tt.getDate():new Date(y,m+1,0).getDate(); const arr=[];
+  for(let d=1;d<=last;d++){ const iso=`${y}-${pad(m+1)}-${pad(d)}`; if(rOccurs(t,iso)) arr.push(iso); } return arr; }
 function monthWeeks(ref){ const y=ref.getFullYear(),m=ref.getMonth(); const first=new Date(y,m,1),last=new Date(y,m+1,0); const t=new Date(); const cap=(t.getFullYear()===y&&t.getMonth()===m)?t:last; const seen={}, arr=[]; for(let d=new Date(first); d<=cap; d.setDate(d.getDate()+1)){ const k=weekKeyOf(d); if(!seen[k]){seen[k]=1;arr.push(k);} } return arr; }
+function weekRatio(t,days,wk){
+  if(isDayTask(t)){ const sd=days.filter(d=>rOccurs(t,d)); return { r: sd.length? sd.filter(d=>rProg(t.id,d)>=1).length/sd.length : 0, lbl:`${sd.filter(d=>rProg(t.id,d)>=1).length}/${sd.length} dias` }; }
+  const parts=t.partes||1, dn=Math.min(rProg(t.id,wk),parts); return { r:dn/parts, lbl:`${dn}/${parts}` };
+}
+function monthRatio(t,ref){
+  if(isDayTask(t)){ const sd=monthSchedDays(t,ref), dc=sd.filter(d=>rProg(t.id,d)>=1).length; return { r: sd.length?dc/sd.length:0, lbl:`${dc}/${sd.length} dias` }; }
+  const weeks=monthWeeks(ref), dn=weeks.filter(w=>rProg(t.id,w)>=(t.partes||1)).length; return { r: weeks.length?dn/weeks.length:0, lbl:`${dn}/${weeks.length} sem.` };
+}
 function rBar(t,ratio,label){ const pct=Math.round(Math.min(1,ratio)*100);
-  return `<div class="barline"><div class="lbl"><span>${t.emo} ${t.nome}</span><span class="muted">${label} · ${pct}%</span></div>
+  return `<div class="barline"><div class="lbl"><span>${t.emo} ${esc(t.nome)}</span><span class="muted">${label} · ${pct}%</span></div>
     <div class="track"><div class="fill" style="width:${pct}%;background:${t.cor}"></div></div></div>`; }
+function areaTag(k){ const a=areaOf(k); return `<span class="tag" style="background:${a.bg};color:${a.cor}">${a.emo} ${a.nome}</span>`; }
 
 function viewRotina(){
   ensureRoutine();
+  const modo=S.settings.rotView||'lista';
+  const seg=`<div class="seg">${[['lista','📋 Lista'],['semana','🗓️ Semana'],['mes','📆 Mês']].map(([k,l])=>`<button data-rview="${k}" class="${modo===k?'on':''}">${l}</button>`).join('')}</div>`;
+  const body = modo==='semana' ? rotinaSemana() : modo==='mes' ? rotinaMes() : rotinaLista();
+  return seg + body;
+}
+
+/* ----- visão LISTA (formato tradicional) ----- */
+function rotinaLista(){
   const ref=new Date(), wk=weekKeyOf(ref), days=weekDaysOf(ref);
   const tasks=S.routine.tasks, dl=['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'];
   const ini=parseISO(days[0]), fim=parseISO(days[6]);
-  const ctrl=tasks.map(t=>{
-    const del=`<button class="btn soft sm" data-rtaskdel="${t.id}" style="width:auto;padding:8px 10px">🗑️</button>`;
+  const card=t=>{
+    const edit=`<button class="btn soft sm" data-redit="${t.id}" style="width:auto;padding:8px 10px" title="Editar">✏️</button>`;
     const av=`<div class="avatar" style="width:38px;height:38px;font-size:17px;background:${t.cor}">${t.emo}</div>`;
-    if(t.freq==='diario'){
-      const strip=days.map((day,i)=>{ const on=rProg(t.id,day)>=1, tod=day===todayISO();
-        return `<button class="rdot ${on?'on':''} ${tod?'today':''}" data-rtoggle="${t.id}|${day}">${dl[i][0]}</button>`; }).join('');
-      const dc=days.filter(d=>rProg(t.id,d)>=1).length;
+    const hora=t.hora?` · 🕒 ${t.hora}`:'';
+    if(isDayTask(t)){
+      const strip=days.map((day,i)=>{ const occ=rOccurs(t,day), on=rProg(t.id,day)>=1, tod=day===todayISO();
+        return `<button class="rdot ${on?'on':''} ${tod?'today':''} ${occ?'':'off'}" data-rtoggle="${t.id}|${day}" ${occ?'':'disabled'}>${dl[i][0]}</button>`; }).join('');
+      const w=weekRatio(t,days,wk);
       return `<div class="card">
-        <div class="row between"><div class="row" style="gap:10px">${av}<div><b>${t.nome}</b><div class="small muted">Diária · ${dc}/7 nesta semana</div></div></div>${del}</div>
+        <div class="row between"><div class="row" style="gap:10px">${av}<div><b>${esc(t.nome)}</b><div class="small muted">${freqLabel(t)}${hora} · ${w.lbl} nesta semana</div></div></div>${edit}</div>
         <div class="rstrip" style="margin-top:12px">${strip}</div></div>`;
     }
     const parts=t.partes||1, done=rProg(t.id,wk);
@@ -748,18 +810,16 @@ function viewRotina(){
       ? `<div class="row" style="gap:8px">${Array.from({length:parts},(_,i)=>`<button class="btn ${done>i?'gold':'soft'} sm" data-rpart="${t.id}|${wk}|${i+1}" style="flex:1">Parte ${i+1} ${done>i?'✓':''}</button>`).join('')}</div>`
       : `<button class="btn ${done>=1?'gold':'soft'} sm" data-rpart="${t.id}|${wk}|1" style="width:100%">${done>=1?'✓ Concluído esta semana':'Marcar como concluído'}</button>`;
     return `<div class="card">
-      <div class="row between"><div class="row" style="gap:10px">${av}<div><b>${t.nome}</b><div class="small muted">Semanal${parts>1?' · '+parts+' partes':''}${sched}</div></div></div>${del}</div>
-      <div style="margin-top:12px">${ctl}</div>
-      <button class="btn soft sm" data-rsched="${t.id}" style="width:auto;margin-top:10px">📅 ${t.dia?'Alterar dia/horário':'Definir dia/horário'}</button></div>`;
-  }).join('');
+      <div class="row between"><div class="row" style="gap:10px">${av}<div><b>${esc(t.nome)}</b><div class="small muted">${freqLabel(t)}${sched}</div></div></div>${edit}</div>
+      <div style="margin-top:12px">${ctl}</div></div>`;
+  };
+  const grupos=Object.keys(AREAS).map(k=>{ const ts=tasks.filter(t=>(t.cat||'espiritual')===k); if(!ts.length) return '';
+    return `<div class="section-title">${AREAS[k].emo} ${AREAS[k].nome}</div>${ts.map(card).join('')}`; }).join('');
 
-  const barsW=tasks.map(t=>{ if(t.freq==='diario'){ const dc=days.filter(d=>rProg(t.id,d)>=1).length; return rBar(t,dc/7,`${dc}/7 dias`); }
-    const parts=t.partes||1, dn=Math.min(rProg(t.id,wk),parts); return rBar(t,dn/parts,`${dn}/${parts}`); }).join('');
-  const barsM=tasks.map(t=>{ if(t.freq==='diario'){ const dc=monthDoneDays(t.id,ref), el=monthDaysElapsed(ref); return rBar(t,el?dc/el:0,`${dc}/${el} dias`); }
-    const weeks=monthWeeks(ref), dn=weeks.filter(w=>rProg(t.id,w)>=(t.partes||1)).length; return rBar(t,weeks.length?dn/weeks.length:0,`${dn}/${weeks.length} sem.`); }).join('');
-  const wR=tasks.map(t=> t.freq==='diario'? days.filter(d=>rProg(t.id,d)>=1).length/7 : Math.min(rProg(t.id,wk),(t.partes||1))/(t.partes||1));
+  const barsW=tasks.map(t=>{ const w=weekRatio(t,days,wk); return rBar(t,w.r,w.lbl); }).join('');
+  const barsM=tasks.map(t=>{ const m=monthRatio(t,ref); return rBar(t,m.r,m.lbl); }).join('');
+  const wR=tasks.map(t=>weekRatio(t,days,wk).r), mR=tasks.map(t=>monthRatio(t,ref).r);
   const wOverall=Math.round((wR.reduce((a,b)=>a+b,0)/(wR.length||1))*100);
-  const mR=tasks.map(t=>{ if(t.freq==='diario'){ const el=monthDaysElapsed(ref); return el?monthDoneDays(t.id,ref)/el:0; } const weeks=monthWeeks(ref); return weeks.length? weeks.filter(w=>rProg(t.id,w)>=(t.partes||1)).length/weeks.length:0; });
   const mOverall=Math.round((mR.reduce((a,b)=>a+b,0)/(mR.length||1))*100);
 
   const mk=currentMonthKey(), temas=S.routine.temas[mk]||[];
@@ -776,9 +836,8 @@ function viewRotina(){
     <div class="big-num" style="color:#fff;margin-top:4px">${wOverall}%</div>
     <div class="small" style="opacity:.9">da rotina cumprida nesta semana</div>
   </div>
-  <div class="section-title">Esta semana</div>
-  ${ctrl}
-  <button class="btn ghost" id="addTask" style="margin-bottom:6px">＋ Adicionar atividade</button>
+  ${grupos}
+  <button class="btn ghost" id="addTask" style="margin:14px 0 6px">＋ Adicionar atividade</button>
   <div class="section-title">Progresso da semana</div>
   <div class="card">${barsW||'<div class="muted small">Sem atividades.</div>'}</div>
   <div class="section-title">Progresso do mês <span class="muted small" style="font-weight:500;margin-left:auto">${mOverall}%</span></div>
@@ -789,52 +848,261 @@ function viewRotina(){
   ${temasCard}
   `;
 }
+
+/* ----- itens do calendário ----- */
+const rFiltered = () => S.routine.tasks.filter(t=>rotCat==='todas' || (t.cat||'espiritual')===rotCat);
+function rEventsOn(iso){            // atividades daquele dia, ordenadas (sem horário primeiro, depois por hora)
+  return rFiltered().filter(t=>rOccurs(t,iso)).sort((a,b)=>(a.hora||'').localeCompare(b.hora||''));
+}
+function rEventRow(t,iso){
+  const done=rDone(t,iso), a=areaOf(t.cat);
+  let extra='';
+  if(!isDayTask(t) && (t.partes||1)>1){ const d=Math.min(rProg(t.id,weekKeyOf(parseISO(iso))),t.partes); extra=` · ${d}/${t.partes} partes`; }
+  return `<div class="rev ${done?'done':''}" style="border-left-color:${t.cor}" data-rcal="${t.id}|${iso}">
+    <span class="rev-emo">${t.emo}</span>
+    <div class="rev-txt"><b>${esc(t.nome)}</b><span>${t.hora?'🕒 '+t.hora:'Dia todo'} · ${a.emo} ${a.nome}${extra}</span></div>
+    <span class="rcheck ${done?'on':''}">${done?'✓':''}</span></div>`;
+}
+function rFilterChips(){
+  const opts=[['todas','Todas','🌈']].concat(Object.keys(AREAS).map(k=>[k,AREAS[k].nome.split(' ')[0],AREAS[k].emo]));
+  return `<div class="rfilter">${opts.map(([k,l,e])=>`<button data-rcat="${k}" class="${rotCat===k?'on':''}">${e} ${l}</button>`).join('')}</div>`;
+}
+function rLooseWeekly(days){        // semanais sem dia fixo: aparecem como "para esta semana"
+  const loose=rFiltered().filter(t=>!isDayTask(t) && !t.dia); if(!loose.length) return '';
+  return `<div class="card" style="padding:14px">
+    <div class="small muted" style="margin-bottom:8px">📌 Para esta semana (sem dia fixo — toque em ✏️ na Lista para definir um dia)</div>
+    ${loose.map(t=>rEventRow(t,days[0])).join('')}</div>`;
+}
+
+/* ----- visão SEMANA ----- */
+function rotinaSemana(){
+  const days=weekDaysOf(rotRef), ini=parseISO(days[0]), fim=parseISO(days[6]), tISO=todayISO(), dl=['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'];
+  const isThis=days.includes(tISO);
+  const blocks=days.map((iso,i)=>{ const ev=rEventsOn(iso), d=parseISO(iso);
+    const feitos=ev.filter(t=>rDone(t,iso)).length;
+    return `<div class="rday ${iso===tISO?'today':''}">
+      <div class="rday-h"><div class="rday-n"><span>${dl[i]}</span><b>${d.getDate()}</b></div>
+        <div class="small muted" style="margin-left:auto">${ev.length?`${feitos}/${ev.length} feitas`:'livre'}</div></div>
+      ${ev.length? ev.map(t=>rEventRow(t,iso)).join('') : `<div class="small muted" style="padding:2px 0 4px 52px">Nada programado 🌤️</div>`}
+    </div>`; }).join('');
+  return `
+  <div class="card" style="padding:14px">
+    <div class="cal-head" style="margin-bottom:6px">
+      <button class="btn soft sm" data-rnav="-1">‹</button>
+      <div class="center"><b>${pad(ini.getDate())} ${MESES[ini.getMonth()]} – ${pad(fim.getDate())} ${MESES[fim.getMonth()]}</b>
+        <div class="small muted">${isThis?'Esta semana':fim.getFullYear()}</div></div>
+      <button class="btn soft sm" data-rnav="1">›</button>
+    </div>
+    ${isThis?'':`<button class="btn soft sm" data-rhoje="1" style="width:100%;margin-bottom:4px">Voltar para hoje</button>`}
+    ${rFilterChips()}
+  </div>
+  ${rLooseWeekly(days)}
+  <div class="card" style="padding:8px 14px">${blocks}</div>
+  <div class="small muted center" style="margin:6px 8px 0">Toque numa atividade para marcar como feita ✓</div>`;
+}
+
+/* ----- visão MÊS ----- */
+function rotinaMes(){
+  const y=rotRef.getFullYear(), m=rotRef.getMonth(), tISO=todayISO();
+  const first=new Date(y,m,1), lead=(first.getDay()+6)%7, dim=new Date(y,m+1,0).getDate();
+  if(!rotSel || rotSel.slice(0,7)!==`${y}-${pad(m+1)}`) rotSel = tISO.slice(0,7)===`${y}-${pad(m+1)}` ? tISO : `${y}-${pad(m+1)}-01`;
+  const cells=[]; for(let i=0;i<lead;i++) cells.push(`<div class="cal-cell other"></div>`);
+  for(let d=1; d<=dim; d++){
+    const iso=`${y}-${pad(m+1)}-${pad(d)}`, ev=rEventsOn(iso), feitos=ev.filter(t=>rDone(t,iso)).length;
+    const st = !ev.length ? '' : feitos===ev.length ? 'all' : (feitos? 'part':'');
+    const dots=ev.slice(0,4).map(t=>`<i style="background:${t.cor};${rDone(t,iso)?'':'opacity:.35'}"></i>`).join('');
+    cells.push(`<div class="cal-cell rc ${ev.length?'has':''} ${iso===tISO?'today':''} ${iso===rotSel?'sel':''} ${st}" data-rsel="${iso}">
+      <span>${d}</span><div class="cal-dots">${dots}</div>${ev.length>4?`<small>+${ev.length-4}</small>`:''}</div>`);
+  }
+  const sel=parseISO(rotSel), evS=rEventsOn(rotSel);
+  const selTitle = rotSel===tISO ? 'Hoje' : `${DOW[sel.getDay()]}, ${sel.getDate()} de ${MESES_LONG[sel.getMonth()]}`;
+  // aproveitamento do mês (dias programados até hoje)
+  let tot=0, ok=0; for(let d=1; d<=dim; d++){ const iso=`${y}-${pad(m+1)}-${pad(d)}`; if(iso>tISO) break; rEventsOn(iso).forEach(t=>{ tot++; if(rDone(t,iso)) ok++; }); }
+  const pctM = tot? Math.round(ok/tot*100) : 0;
+  return `
+  <div class="card" style="padding:14px">
+    <div class="cal-head">
+      <button class="btn soft sm" data-rnav="-1">‹</button>
+      <div class="center"><b>${MESES_LONG[m]} ${y}</b><div class="small muted">${tot?`${pctM}% cumprido até hoje`:'—'}</div></div>
+      <button class="btn soft sm" data-rnav="1">›</button>
+    </div>
+    ${rFilterChips()}
+    <div class="cal-grid" style="margin-top:10px">${['S','T','Q','Q','S','S','D'].map(x=>`<div class="cal-dow">${x}</div>`).join('')}${cells.join('')}</div>
+    <div class="row small muted" style="gap:14px;margin-top:10px;justify-content:center"><span><i class="lg all"></i> tudo feito</span><span><i class="lg part"></i> em parte</span></div>
+  </div>
+  <div class="section-title">${selTitle}</div>
+  <div class="card" style="padding:12px 14px">${evS.length? evS.map(t=>rEventRow(t,rotSel)).join('') : `<div class="muted small center" style="padding:8px">Nada programado neste dia 🌤️</div>`}</div>
+  ${rLooseWeekly(weekDaysOf(sel))}`;
+}
+
 function bindRotina(){
+  document.querySelectorAll('[data-rview]').forEach(b=>b.onclick=()=>{ S.settings.rotView=b.dataset.rview; rotRef=new Date(); rotSel=null; save(); render(); });
+  document.querySelectorAll('[data-rcat]').forEach(b=>b.onclick=()=>{ rotCat=b.dataset.rcat; render(); });
+  document.querySelectorAll('[data-rnav]').forEach(b=>b.onclick=()=>{ const n=+b.dataset.rnav;
+    if((S.settings.rotView||'lista')==='mes') rotRef=new Date(rotRef.getFullYear(),rotRef.getMonth()+n,1);
+    else { const x=new Date(rotRef); x.setDate(x.getDate()+7*n); rotRef=x; }
+    rotSel=null; render(); });
+  document.querySelectorAll('[data-rhoje]').forEach(b=>b.onclick=()=>{ rotRef=new Date(); render(); });
+  document.querySelectorAll('[data-rsel]').forEach(b=>b.onclick=()=>{ rotSel=b.dataset.rsel; render(); });
+  document.querySelectorAll('[data-rcal]').forEach(b=>b.onclick=()=>{ const [id,iso]=b.dataset.rcal.split('|'); const t=S.routine.tasks.find(x=>x.id===id); if(!t) return;
+    const was=rDone(t,iso); rToggle(t,iso); if(!was && rDone(t,iso)) toast('Muito bem! ✓'); render(); });
   document.querySelectorAll('[data-rtoggle]').forEach(b=>b.onclick=()=>{ const [id,day]=b.dataset.rtoggle.split('|'); rSet(id,day, rProg(id,day)>=1?0:1); render(); });
   document.querySelectorAll('[data-rpart]').forEach(b=>b.onclick=()=>{ const [id,w,n]=b.dataset.rpart.split('|'); const tg=+n; rSet(id,w, rProg(id,w)>=tg?tg-1:tg); render(); });
   document.querySelectorAll('[data-tema]').forEach(b=>b.onclick=()=>{ const i=+b.dataset.tema, mk=currentMonthKey(); S.routine.temas[mk][i].feito=!S.routine.temas[mk][i].feito; save(); render(); });
   document.querySelectorAll('[data-temadel]').forEach(b=>b.onclick=()=>{ const i=+b.dataset.temadel, mk=currentMonthKey(); S.routine.temas[mk].splice(i,1); save(); render(); });
-  document.querySelectorAll('[data-rtaskdel]').forEach(b=>b.onclick=()=>{ const id=b.dataset.rtaskdel, t=S.routine.tasks.find(x=>x.id===id);
-    confirmSheet(`Remover "${t?t.nome:''}" da rotina?`,'Remover',()=>{ S.routine.tasks=S.routine.tasks.filter(x=>x.id!==id); save(); render(); }); });
-  document.querySelectorAll('[data-rsched]').forEach(b=>b.onclick=()=>sheetRoutineSchedule(b.dataset.rsched));
+  document.querySelectorAll('[data-redit]').forEach(b=>b.onclick=()=>sheetRoutineTask(b.dataset.redit));
   const at=document.getElementById('addTema'); if(at) at.onclick=()=>{ const v=val('f-tema').trim(); if(!v)return; const mk=currentMonthKey(); (S.routine.temas[mk]=S.routine.temas[mk]||[]).push({nome:v,feito:false}); save(); render(); };
-  const ad=document.getElementById('addTask'); if(ad) ad.onclick=sheetAddRoutine;
+  const ad=document.getElementById('addTask'); if(ad) ad.onclick=()=>sheetRoutineTask(null);
 }
-function sheetRoutineSchedule(id){
-  const t=S.routine.tasks.find(x=>x.id===id); if(!t) return;
-  openSheet(`<h3>Dia e horário</h3>
-    <p class="muted small" style="margin:0 0 14px">${esc(t.nome)} — defina um dia e horário fixo.</p>
-    <label class="field"><span class="flabel">Dia da semana</span>
-      <select id="f-dia"><option value="">—</option>
-      ${['seg','ter','qua','qui','sex','sab','dom'].map(d=>`<option value="${d}" ${t.dia===d?'selected':''}>${DOW_full(d)}</option>`).join('')}</select></label>
-    ${fieldText('hora','Horário',t.hora||'','time')}
-    <button class="btn gold" id="saveSched">Salvar</button>
-    ${(t.dia||t.hora)?`<button class="btn soft" id="clrSched" style="margin-top:10px">Remover dia/horário</button>`:''}`);
-  document.getElementById('saveSched').onclick=()=>{ t.dia=val('dia')||''; t.hora=val('hora')||''; if(t.dia) delete t.prazo; save(); closeSheet(); toast('Dia/horário salvo 🌸'); render(); };
-  const c=document.getElementById('clrSched'); if(c) c.onclick=()=>{ delete t.dia; delete t.hora; save(); closeSheet(); render(); };
-}
-function sheetAddRoutine(){
-  let freq='semanal';
-  openSheet(`<h3>Nova atividade</h3>
-    ${fieldText('rnome','Nome da atividade','')}
-    <label class="field"><span class="flabel">Frequência</span>
-      <div class="grid2" id="rfreq">
-        <button type="button" class="chip" data-f="diario"><span class="emo">📅</span>Diária</button>
-        <button type="button" class="chip active" data-f="semanal" style="background:var(--m-revisita)"><span class="emo">🗓️</span>Semanal</button>
-      </div></label>
-    <div class="field" id="rpartesWrap"><span class="flabel">Partes (para dividir uma preparação maior)</span>${fieldNum('rpartes','Partes',1)}</div>
-    <button class="btn gold" id="saveTask">Adicionar à rotina</button>`);
-  document.querySelectorAll('#rfreq .chip').forEach(b=>b.onclick=()=>{ freq=b.dataset.f;
-    document.querySelectorAll('#rfreq .chip').forEach(x=>{x.classList.remove('active');x.style.background='';});
-    b.classList.add('active'); b.style.background=freq==='diario'?'var(--m-estudo)':'var(--m-revisita)';
-    document.getElementById('rpartesWrap').style.display=freq==='semanal'?'block':'none'; });
-  document.getElementById('saveTask').onclick=()=>{
-    const nome=val('rnome').trim(); if(!nome){ toast('Informe o nome 🙂'); return; }
-    const partes=Math.max(1, +val('rpartes')||1);
-    const cores=['var(--m-campo)','var(--m-revisita)','var(--m-estudo)','var(--m-carta)','var(--m-carrinho)','var(--m-preparacao)'];
-    S.routine.tasks.push({ id:uid(), nome, emo:freq==='diario'?'🔆':'⭐', cor:cores[S.routine.tasks.length%cores.length], freq, partes: freq==='semanal'?partes:1 });
-    save(); closeSheet(); toast('Atividade adicionada 🌱'); render();
+
+/* ----- criar / editar atividade ----- */
+function sheetRoutineTask(id){
+  const t = id ? S.routine.tasks.find(x=>x.id===id) : null;
+  if(id && !t) return;
+  const isPadrao = t && ROTINA_PADRAO.some(d=>d.id===t.id);
+  let cat=(t&&t.cat)||'espiritual', freq=(t&&t.freq)||'diario', dias=t&&t.dias?t.dias.slice():[], emo=(t&&t.emo)||EMOS_AREA[cat][0];
+  openSheet(`<h3>${t?'Editar atividade':'Nova atividade'}</h3>
+    ${isPadrao?`<p class="muted small" style="margin:0 0 12px"><b>${esc(t.nome)}</b></p>`:fieldText('rnome','Nome da atividade',t?t.nome:'')}
+    <div class="field"><span class="flabel">Área</span><div class="grid3" id="rcat">
+      ${Object.keys(AREAS).map(k=>`<button type="button" class="chip" data-c="${k}"><span class="emo">${AREAS[k].emo}</span>${AREAS[k].nome.split(' ')[0]}</button>`).join('')}</div></div>
+    <div class="field" id="remoWrap"></div>
+    <div class="field"><span class="flabel">Frequência</span><div class="grid3" id="rfreq">
+      <button type="button" class="chip" data-f="diario"><span class="emo">🔁</span>Todo dia</button>
+      <button type="button" class="chip" data-f="dias"><span class="emo">📌</span>Dias certos</button>
+      <button type="button" class="chip" data-f="semanal"><span class="emo">🗓️</span>1x semana</button></div></div>
+    <div class="field" id="rdiasWrap"><span class="flabel">Quais dias?</span><div class="rstrip" id="rdias">
+      ${DOWK_SEG.map(d=>`<button type="button" class="rdot" data-d="${d}">${DOW_full(d).slice(0,3)}</button>`).join('')}</div></div>
+    <div id="rsemWrap">
+      <label class="field"><span class="flabel">Dia fixo (opcional)</span>
+        <select id="f-dia"><option value="">— sem dia fixo —</option>
+        ${DOWK_SEG.map(d=>`<option value="${d}" ${t&&t.dia===d?'selected':''}>${DOW_full(d)}</option>`).join('')}</select></label>
+      ${fieldNum('rpartes','Partes (para dividir uma preparação maior)',(t&&t.partes)||1)}
+    </div>
+    ${fieldText('hora','Horário (opcional — aparece no calendário)',t&&t.hora||'','time')}
+    <button class="btn gold" id="saveTask">${t?'Salvar':'Adicionar à rotina'}</button>
+    ${t?`<button class="btn soft" id="delTask" style="margin-top:10px">🗑️ Remover da rotina</button>`:''}`);
+  const paint=()=>{
+    document.querySelectorAll('#rcat .chip').forEach(b=>{ const on=b.dataset.c===cat; b.classList.toggle('active',on); b.style.background=on?AREAS[b.dataset.c].cor:''; });
+    document.querySelectorAll('#rfreq .chip').forEach(b=>{ const on=b.dataset.f===freq; b.classList.toggle('active',on); b.style.background=on?'var(--lav-deep)':''; });
+    document.querySelectorAll('#rdias .rdot').forEach(b=>b.classList.toggle('on',dias.includes(b.dataset.d)));
+    document.getElementById('rdiasWrap').style.display=freq==='dias'?'block':'none';
+    document.getElementById('rsemWrap').style.display=freq==='semanal'?'block':'none';
+    const opts=[...new Set([emo].concat(EMOS_AREA[cat]))];
+    document.getElementById('remoWrap').innerHTML=`<span class="flabel">Ícone</span><div class="remo">${opts.map(e=>`<button type="button" data-e="${e}" class="${e===emo?'on':''}">${e}</button>`).join('')}</div>`;
+    document.querySelectorAll('#remoWrap [data-e]').forEach(b=>b.onclick=()=>{ emo=b.dataset.e; paint(); });
   };
+  document.querySelectorAll('#rcat .chip').forEach(b=>b.onclick=()=>{ if(!t || !isPadrao) { if(EMOS_AREA[cat].includes(emo)) emo=EMOS_AREA[b.dataset.c][0]; } cat=b.dataset.c; paint(); });
+  document.querySelectorAll('#rfreq .chip').forEach(b=>b.onclick=()=>{ freq=b.dataset.f; paint(); });
+  document.querySelectorAll('#rdias .rdot').forEach(b=>b.onclick=()=>{ const d=b.dataset.d; dias=dias.includes(d)?dias.filter(x=>x!==d):dias.concat(d); paint(); });
+  paint();
+  document.getElementById('saveTask').onclick=()=>{
+    const nome=isPadrao?t.nome:val('rnome').trim(); if(!nome){ toast('Informe o nome 🙂'); return; }
+    if(freq==='dias' && !dias.length){ toast('Escolha pelo menos um dia 🙂'); return; }
+    const obj = t || { id:uid(), cor:AREAS[cat].cor };
+    obj.nome=nome; obj.cat=cat; obj.freq=freq; obj.emo=emo; obj.hora=val('hora')||'';
+    if(!t || !isPadrao) obj.cor=AREAS[cat].cor;
+    if(freq==='dias') obj.dias=DOWK_SEG.filter(d=>dias.includes(d)); else delete obj.dias;
+    if(freq==='semanal'){ obj.partes=Math.max(1,+val('rpartes')||1); obj.dia=val('dia')||''; if(obj.dia) delete obj.prazo; if(!obj.dia) delete obj.dia; }
+    else { obj.partes=1; delete obj.dia; delete obj.prazo; }
+    if(!obj.hora) delete obj.hora;
+    if(!t) S.routine.tasks.push(obj);
+    save(); closeSheet(); toast(t?'Atividade atualizada 🌸':'Atividade adicionada 🌱'); render();
+  };
+  const del=document.getElementById('delTask'); if(del) del.onclick=()=>{ closeSheet();
+    confirmSheet(`Remover "${t.nome}" da rotina?`,'Remover',()=>{ S.routine.tasks=S.routine.tasks.filter(x=>x.id!==t.id); save(); render(); }); };
+}
+
+/* ================================================================
+   TELA — METAS DO ANO (lembretes, não são marcadas)
+   ================================================================ */
+let metasAno = null;
+const METAS_2027 = [
+  { area:'mental',     emo:'🗣️', titulo:'Saber me posicionar e falar o que eu sinto' },
+  { area:'mental',     emo:'🌱', titulo:'Desenvolver como ser humano' },
+  { area:'mental',     emo:'💗', titulo:'Fazer terapia' },
+  { area:'mental',     emo:'⏰', titulo:'Ter uma rotina inabalável' },
+  { area:'espiritual', emo:'🙏', titulo:'Ter uma fé inquestionável' },
+  { area:'espiritual', emo:'🕊️', titulo:'Conquistar a pureza e uma consciência limpa' },
+  { area:'espiritual', emo:'🍇', titulo:'Estudar as qualidades do fruto do espírito', tags:['Amor','Paciência','Tolerância','Empatia'] },
+  { area:'espiritual', emo:'⏱️', titulo:'Cumprir minhas horas de pioneiro no ano de serviço', link:'horas' },
+  { area:'fisico',     emo:'🏃', titulo:'Ter a rotina de exercício físico', nota:'Academia ou caminhada' },
+];
+function ensureGoals(){
+  if(!S.goals || !Array.isArray(S.goals.items)) S.goals={ items:[], seeded:false };
+  if(!S.goals.seeded){ S.goals.items=METAS_2027.map(g=>Object.assign({ id:uid(), ano:2027 }, g)); S.goals.seeded=true; save(); }
+}
+function goalsOf(ano){ ensureGoals(); return S.goals.items.filter(g=>g.ano===ano); }
+function anoMetasPadrao(){ const t=new Date(), y=t.getFullYear(); return (t.getMonth()===11 && goalsOf(y+1).length) || !goalsOf(y).length && goalsOf(y+1).length ? y+1 : y; }
+function goalCard(g){
+  const a=areaOf(g.area);
+  let extra='';
+  if(g.link==='horas'){ const ano=anoStats(); extra=`<div style="margin-top:10px"><div class="row between small"><span class="muted">Ano de serviço ${ano.label}</span><b>${fmtHnum(ano.totalMin)} / ${metaAno()} h</b></div>
+    <div class="progress" style="height:10px;margin-top:6px"><span style="width:${ano.pct}%"></span></div></div>`; }
+  return `<div class="goal" style="border-left-color:${a.cor}">
+    <div class="goal-emo" style="background:${a.bg}">${g.emo||a.emo}</div>
+    <div style="flex:1;min-width:0"><b>${esc(g.titulo)}</b>
+      ${g.nota?`<div class="small muted" style="margin-top:2px">${esc(g.nota)}</div>`:''}
+      ${(g.tags&&g.tags.length)?`<div class="goal-tags">${g.tags.map(x=>`<span style="background:${a.bg};color:${a.cor}">${esc(x)}</span>`).join('')}</div>`:''}
+      ${extra}</div>
+    <button class="btn soft sm" data-gedit="${g.id}" style="width:auto;padding:6px 9px;align-self:flex-start">✏️</button></div>`;
+}
+function viewMetas(){
+  ensureGoals();
+  if(!metasAno) metasAno=anoMetasPadrao();
+  const gs=goalsOf(metasAno);
+  const grupos=Object.keys(AREAS).map(k=>{ const g=gs.filter(x=>x.area===k); if(!g.length) return '';
+    return `<div class="section-title">${AREAS[k].emo} ${AREAS[k].nome}</div><div class="card" style="padding:6px 14px">${g.map(goalCard).join('')}</div>`; }).join('');
+  return `
+  <div class="card center" style="background:var(--grad);color:#fff">
+    <div class="row between"><button class="btn sm" data-gano="-1" style="background:rgba(255,255,255,.25);box-shadow:none">‹</button>
+      <div><div class="small" style="opacity:.9">Minhas metas para</div><div class="big-num" style="color:#fff">${metasAno}</div></div>
+      <button class="btn sm" data-gano="1" style="background:rgba(255,255,255,.25);box-shadow:none">›</button></div>
+    <div class="small" style="opacity:.95;margin-top:8px">${gs.length? `${gs.length} metas para lembrar todos os dias 💛` : 'Nenhuma meta ainda — que tal começar?'}</div>
+  </div>
+  ${grupos || `<div class="card flat empty"><span class="emo">🌟</span>Adicione as metas que quer viver neste ano.</div>`}
+  <button class="btn ghost" id="addGoal" style="margin-top:14px">＋ Nova meta</button>
+  <div class="small muted center" style="margin:12px 8px 0">As metas são lembretes: elas aparecem também na tela de Início, uma por dia. 🌷</div>`;
+}
+function bindMetas(){
+  document.querySelectorAll('[data-gano]').forEach(b=>b.onclick=()=>{ metasAno+= +b.dataset.gano; render(); });
+  document.querySelectorAll('[data-gedit]').forEach(b=>b.onclick=()=>sheetGoal(b.dataset.gedit));
+  const ad=document.getElementById('addGoal'); if(ad) ad.onclick=()=>sheetGoal(null);
+}
+function sheetGoal(id){
+  const g = id ? S.goals.items.find(x=>x.id===id) : null; if(id && !g) return;
+  let area=(g&&g.area)||'espiritual';
+  openSheet(`<h3>${g?'Editar meta':'Nova meta'} — ${g?g.ano:metasAno}</h3>
+    ${fieldText('gtit','Qual é a meta?',g?g.titulo:'')}
+    <div class="field"><span class="flabel">Área</span><div class="grid3" id="garea">
+      ${Object.keys(AREAS).map(k=>`<button type="button" class="chip" data-a="${k}"><span class="emo">${AREAS[k].emo}</span>${AREAS[k].nome.split(' ')[0]}</button>`).join('')}</div></div>
+    ${fieldText('gnota','Detalhe / como vou fazer (opcional)',g&&g.nota||'')}
+    ${fieldText('gtags','Itens (opcional, separados por vírgula)',g&&g.tags?g.tags.join(', '):'')}
+    ${fieldText('gemo','Ícone (emoji, opcional)',g&&g.emo||'')}
+    <button class="btn gold" id="saveGoal">${g?'Salvar':'Adicionar meta'}</button>
+    ${g?`<button class="btn soft" id="delGoal" style="margin-top:10px">🗑️ Remover meta</button>`:''}`);
+  const paint=()=>document.querySelectorAll('#garea .chip').forEach(b=>{ const on=b.dataset.a===area; b.classList.toggle('active',on); b.style.background=on?AREAS[b.dataset.a].cor:''; });
+  document.querySelectorAll('#garea .chip').forEach(b=>b.onclick=()=>{ area=b.dataset.a; paint(); }); paint();
+  document.getElementById('saveGoal').onclick=()=>{
+    const titulo=val('gtit').trim(); if(!titulo){ toast('Escreva a meta 🙂'); return; }
+    const obj=g||{ id:uid(), ano:metasAno };
+    obj.titulo=titulo; obj.area=area; obj.nota=val('gnota').trim(); obj.emo=val('gemo').trim();
+    obj.tags=val('gtags').split(',').map(s=>s.trim()).filter(Boolean);
+    if(!obj.nota) delete obj.nota; if(!obj.emo) delete obj.emo; if(!obj.tags.length) delete obj.tags;
+    if(!g) S.goals.items.push(obj);
+    save(); closeSheet(); toast(g?'Meta atualizada 🌟':'Meta adicionada 🌟'); render();
+  };
+  const del=document.getElementById('delGoal'); if(del) del.onclick=()=>{ closeSheet();
+    confirmSheet(`Remover a meta "${g.titulo}"?`,'Remover',()=>{ S.goals.items=S.goals.items.filter(x=>x.id!==g.id); save(); render(); }); };
+}
+// Lembrete de uma meta por dia na tela de Início
+function goalReminderHTML(){
+  ensureGoals();
+  const ano=anoMetasPadrao(), gs=goalsOf(ano); if(!gs.length) return '';
+  const t=new Date(), doy=Math.floor((t-new Date(t.getFullYear(),0,1))/864e5);
+  const g=gs[doy%gs.length], a=areaOf(g.area);
+  return `<div class="card goal-rem" data-go="metas" style="border-left:5px solid ${a.cor}">
+    <div class="small muted">🌟 Lembrete da minha meta para ${ano}</div>
+    <div class="row" style="gap:10px;margin-top:6px"><span style="font-size:24px">${g.emo||a.emo}</span><b style="flex:1">${esc(g.titulo)}</b><span class="muted">›</span></div></div>`;
 }
 
 /* ================================================================
