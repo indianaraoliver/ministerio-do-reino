@@ -367,3 +367,13 @@ div.field>.flabel{font-size:13px;font-weight:600;color:var(--muted);margin-botto
 .hab-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;text-align:center}
 .hab-grid b{display:block;font-size:22px;line-height:1.1}
 .hab-grid span{font-size:11px;color:var(--muted)}
+.hab-lists{margin-top:14px;display:grid;gap:10px}
+.hab-col{border-radius:14px;padding:10px 12px}
+.hab-col.ok{background:#e6f6ee}.hab-col.imp{background:var(--bg-2)}
+.hab-h{font-size:13px;font-weight:800;margin-bottom:6px}
+.hab-col.ok .hab-h{color:#1d8a5f}.hab-col.imp .hab-h{color:var(--lav-deep)}
+.hab-col ul{list-style:none;margin:0;padding:0}
+.hab-col li{display:flex;justify-content:space-between;gap:8px;font-size:13px;padding:4px 0;border-top:1px solid rgba(0,0,0,.05)}
+.hab-col li:first-child{border-top:0}
+.hab-col li span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hab-col li em{font-style:normal;color:var(--muted);font-size:12px;flex-shrink:0}

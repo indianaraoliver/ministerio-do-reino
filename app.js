@@ -959,7 +959,23 @@ function habitResumo(){
       <div><b style="color:var(--lav-deep)">${form}</b><span>se formando</span></div>
       <div><b style="color:#c47f17">${risco}</b><span>em risco</span></div>
       <div><b style="color:var(--rose-deep)">${perd}</b><span>p/ estabilizar</span></div>
-    </div></div>`;
+    </div>
+    ${habListas(hs)}</div>`;
+}
+// nomes: o que já faz parte da rotina × o que ainda precisa melhorar
+function habListas(hs){
+  const nome=x=>`${x.t.emo} ${esc(x.t.nome)}`;
+  const ok=hs.filter(x=>x.h.st==='habito'), risco=hs.filter(x=>x.h.st==='risco');
+  const melhorar=hs.filter(x=>!['habito','risco'].includes(x.h.st)).sort((a,b)=>b.h.run-a.h.run);
+  const li=(x,extra)=>`<li><span>${nome(x)}</span><em>${extra}</em></li>`;
+  return `<div class="hab-lists">
+    <div class="hab-col ok"><div class="hab-h">✅ Já faz parte da sua rotina</div>
+      ${ok.length||risco.length? `<ul>${ok.map(x=>li(x,`${x.h.run} ${x.h.run===1?x.h.un:x.h.uns}`)).join('')}${risco.map(x=>li(x,'⚠️ em risco')).join('')}</ul>`
+        : `<div class="small muted">Nenhuma ainda — a primeira a chegar em 7 seguidas aparece aqui. 🌱</div>`}</div>
+    <div class="hab-col imp"><div class="hab-h">💪 Ainda precisa melhorar</div>
+      ${melhorar.length? `<ul>${melhorar.map(x=>li(x, x.h.st==='perdeu'?`recomeçar · ${x.h.run}/${HAB_META}`:`${x.h.run}/${HAB_META}`)).join('')}</ul>`
+        : `<div class="small muted">Tudo já faz parte da sua rotina! 🎉</div>`}</div>
+  </div>`;
 }
 
 function rBar(t,ratio,label){ const pct=Math.round(Math.min(1,ratio)*100);
