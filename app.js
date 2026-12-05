@@ -746,20 +746,27 @@ const dowKeyISO = iso => DOWK[parseISO(iso).getDay()];
 function rOccurs(t,iso){                                             // a atividade aparece neste dia do calendário?
   if(t.freq==='diario') return true;
   if(t.freq==='dias') return (t.dias||[]).includes(dowKeyISO(iso));
+  if(t.freq==='mensal'){ if(!t.diaMes) return false; const d=parseISO(iso), dim=new Date(d.getFullYear(),d.getMonth()+1,0).getDate();
+    return d.getDate()===Math.min(t.diaMes,dim); }                  // mensal: no dia escolhido (ou no último dia, se o mês for menor)
   return !!t.dia && t.dia===dowKeyISO(iso);                          // semanal com dia fixo
 }
+const isMensal = t => t.freq==='mensal';
+const monthKeyISO = iso => iso.slice(0,7);
 function rDone(t,iso){
   if(isDayTask(t)) return rProg(t.id,iso)>=1;
+  if(isMensal(t)) return rProg(t.id,monthKeyISO(iso))>=1;
   return rProg(t.id,weekKeyOf(parseISO(iso)))>=(t.partes||1);
 }
 function rToggle(t,iso){
   if(isDayTask(t)){ rSet(t.id,iso, rProg(t.id,iso)>=1?0:1); return; }
+  if(isMensal(t)){ const mk=monthKeyISO(iso); rSet(t.id,mk, rProg(t.id,mk)>=1?0:1); return; }
   const wk=weekKeyOf(parseISO(iso)), parts=t.partes||1, d=rProg(t.id,wk);
   rSet(t.id,wk, d>=parts?0:d+1);                                     // semanal em partes: avança 1 parte por toque
 }
 function freqLabel(t){
   if(t.freq==='diario') return 'Diária';
   if(t.freq==='dias') return (t.dias||[]).length ? DOWK_SEG.filter(d=>t.dias.includes(d)).map(d=>DOW_full(d).slice(0,3)).join(', ') : 'Escolha os dias';
+  if(isMensal(t)) return 'Mensal'+(t.diaMes?' · todo dia '+t.diaMes:'');
   return 'Semanal'+((t.partes||1)>1?' · '+t.partes+' partes':'');
 }
 // dias (ISO) do mês em que a atividade estava programada, até hoje
@@ -772,6 +779,7 @@ function weekRatio(t,days,wk){
   const parts=t.partes||1, dn=Math.min(rProg(t.id,wk),parts); return { r:dn/parts, lbl:`${dn}/${parts}` };
 }
 function monthRatio(t,ref){
+  if(isMensal(t)){ const ok=rProg(t.id,toISO(ref).slice(0,7))>=1; return { r: ok?1:0, lbl: ok?'feito':'0/1' }; }
   if(isDayTask(t)){ const sd=monthSchedDays(t,ref), dc=sd.filter(d=>rProg(t.id,d)>=1).length; return { r: sd.length?dc/sd.length:0, lbl:`${dc}/${sd.length} dias` }; }
   const weeks=monthWeeks(ref), dn=weeks.filter(w=>rProg(t.id,w)>=(t.partes||1)).length; return { r: weeks.length?dn/weeks.length:0, lbl:`${dn}/${weeks.length} sem.` };
 }
@@ -805,6 +813,10 @@ function rotinaLista(){
         <div class="row between"><div class="row" style="gap:10px">${av}<div><b>${esc(t.nome)}</b><div class="small muted">${freqLabel(t)}${hora} · ${w.lbl} nesta semana</div></div></div>${edit}</div>
         <div class="rstrip" style="margin-top:12px">${strip}</div></div>`;
     }
+    if(isMensal(t)){ const mk=toISO(ref).slice(0,7), ok=rProg(t.id,mk)>=1;
+      return `<div class="card">
+      <div class="row between"><div class="row" style="gap:10px">${av}<div><b>${esc(t.nome)}</b><div class="small muted">${freqLabel(t)}${hora}</div></div></div>${edit}</div>
+      <button class="btn ${ok?'gold':'soft'} sm" data-rcal="${t.id}|${toISO(ref)}" style="width:100%;margin-top:12px">${ok?'✓ Concluído este mês':'Marcar como concluído este mês'}</button></div>`; }
     const parts=t.partes||1, done=rProg(t.id,wk);
     const sched = t.dia ? ` · 📅 ${DOW_full(t.dia)}${t.hora?' '+t.hora:''}` : (t.prazo?` · ⏰ ${t.prazo}`:'');
     const ctl = parts>1
@@ -817,9 +829,10 @@ function rotinaLista(){
   const grupos=Object.keys(AREAS).map(k=>{ const ts=tasks.filter(t=>(t.cat||'espiritual')===k); if(!ts.length) return '';
     return `<div class="section-title">${AREAS[k].emo} ${AREAS[k].nome}</div>${ts.map(card).join('')}`; }).join('');
 
-  const barsW=tasks.map(t=>{ const w=weekRatio(t,days,wk); return rBar(t,w.r,w.lbl); }).join('');
+  const tW=tasks.filter(t=>!isMensal(t));   // mensais contam só no progresso do mês
+  const barsW=tW.map(t=>{ const w=weekRatio(t,days,wk); return rBar(t,w.r,w.lbl); }).join('');
   const barsM=tasks.map(t=>{ const m=monthRatio(t,ref); return rBar(t,m.r,m.lbl); }).join('');
-  const wR=tasks.map(t=>weekRatio(t,days,wk).r), mR=tasks.map(t=>monthRatio(t,ref).r);
+  const wR=tW.map(t=>weekRatio(t,days,wk).r), mR=tasks.map(t=>monthRatio(t,ref).r);
   const wOverall=Math.round((wR.reduce((a,b)=>a+b,0)/(wR.length||1))*100);
   const mOverall=Math.round((mR.reduce((a,b)=>a+b,0)/(mR.length||1))*100);
 
@@ -869,10 +882,17 @@ function rFilterChips(){
   return `<div class="rfilter">${opts.map(([k,l,e])=>`<button data-rcat="${k}" class="${rotCat===k?'on':''}">${e} ${l}</button>`).join('')}</div>`;
 }
 function rLooseWeekly(days){        // semanais sem dia fixo: aparecem como "para esta semana"
-  const loose=rFiltered().filter(t=>!isDayTask(t) && !t.dia); if(!loose.length) return '';
+  const loose=rFiltered().filter(t=>t.freq==='semanal' && !t.dia); if(!loose.length) return '';
   return `<div class="card" style="padding:14px">
     <div class="small muted" style="margin-bottom:8px">📌 Para esta semana (sem dia fixo — toque em ✏️ na Lista para definir um dia)</div>
     ${loose.map(t=>rEventRow(t,days[0])).join('')}</div>`;
+}
+function rLooseMonthly(iso){        // mensais sem dia fixo: aparecem como "para este mês"
+  const loose=rFiltered().filter(t=>isMensal(t) && !t.diaMes); if(!loose.length) return '';
+  const d=parseISO(iso);
+  return `<div class="card" style="padding:14px">
+    <div class="small muted" style="margin-bottom:8px">🗓️ Para ${MESES_LONG[d.getMonth()]} (1x no mês, sem dia fixo)</div>
+    ${loose.map(t=>rEventRow(t,iso)).join('')}</div>`;
 }
 
 /* ----- visão SEMANA ----- */
@@ -898,6 +918,7 @@ function rotinaSemana(){
     ${rFilterChips()}
   </div>
   ${rLooseWeekly(days)}
+  ${rLooseMonthly(isThis?tISO:days[0])}
   <div class="card" style="padding:8px 14px">${blocks}</div>
   <div class="small muted center" style="margin:6px 8px 0">Toque numa atividade para marcar como feita ✓</div>`;
 }
@@ -933,6 +954,7 @@ function rotinaMes(){
   </div>
   <div class="section-title">${selTitle}</div>
   <div class="card" style="padding:12px 14px">${evS.length? evS.map(t=>rEventRow(t,rotSel)).join('') : `<div class="muted small center" style="padding:8px">Nada programado neste dia 🌤️</div>`}</div>
+  ${rLooseMonthly(rotSel)}
   ${rLooseWeekly(weekDaysOf(sel))}`;
 }
 
@@ -967,10 +989,13 @@ function sheetRoutineTask(id){
     <div class="field"><span class="flabel">Área</span><div class="grid3" id="rcat">
       ${Object.keys(AREAS).map(k=>`<button type="button" class="chip" data-c="${k}"><span class="emo">${AREAS[k].emo}</span>${AREAS[k].nome.split(' ')[0]}</button>`).join('')}</div></div>
     <div class="field" id="remoWrap"></div>
-    <div class="field"><span class="flabel">Frequência</span><div class="grid3" id="rfreq">
+    <div class="field"><span class="flabel">Frequência</span><div class="grid2" id="rfreq">
       <button type="button" class="chip" data-f="diario"><span class="emo">🔁</span>Todo dia</button>
       <button type="button" class="chip" data-f="dias"><span class="emo">📌</span>Dias certos</button>
-      <button type="button" class="chip" data-f="semanal"><span class="emo">🗓️</span>1x semana</button></div></div>
+      <button type="button" class="chip" data-f="semanal"><span class="emo">🗓️</span>1x por semana</button>
+      <button type="button" class="chip" data-f="mensal"><span class="emo">📆</span>1x por mês</button></div></div>
+    <div id="rmesWrap"><label class="field"><span class="flabel">Dia do mês (opcional, 1 a 31)</span>
+      <input id="f-diames" type="number" inputmode="numeric" min="1" max="31" placeholder="Ex.: 15 — deixe vazio se não tiver dia fixo" value="${t&&t.diaMes||''}"></label></div>
     <div class="field" id="rdiasWrap"><span class="flabel">Quais dias?</span><div class="rstrip" id="rdias">
       ${DOWK_SEG.map(d=>`<button type="button" class="rdot" data-d="${d}">${DOW_full(d).slice(0,3)}</button>`).join('')}</div></div>
     <div id="rsemWrap">
@@ -988,6 +1013,7 @@ function sheetRoutineTask(id){
     document.querySelectorAll('#rdias .rdot').forEach(b=>b.classList.toggle('on',dias.includes(b.dataset.d)));
     document.getElementById('rdiasWrap').style.display=freq==='dias'?'block':'none';
     document.getElementById('rsemWrap').style.display=freq==='semanal'?'block':'none';
+    document.getElementById('rmesWrap').style.display=freq==='mensal'?'block':'none';
     const opts=[...new Set([emo].concat(EMOS_AREA[cat]))];
     document.getElementById('remoWrap').innerHTML=`<span class="flabel">Ícone</span><div class="remo">${opts.map(e=>`<button type="button" data-e="${e}" class="${e===emo?'on':''}">${e}</button>`).join('')}</div>`;
     document.querySelectorAll('#remoWrap [data-e]').forEach(b=>b.onclick=()=>{ emo=b.dataset.e; paint(); });
@@ -1005,6 +1031,8 @@ function sheetRoutineTask(id){
     if(freq==='dias') obj.dias=DOWK_SEG.filter(d=>dias.includes(d)); else delete obj.dias;
     if(freq==='semanal'){ obj.partes=Math.max(1,+val('rpartes')||1); obj.dia=val('dia')||''; if(obj.dia) delete obj.prazo; if(!obj.dia) delete obj.dia; }
     else { obj.partes=1; delete obj.dia; delete obj.prazo; }
+    const dm=Math.round(+val('diames')||0);
+    if(freq==='mensal' && dm>=1 && dm<=31) obj.diaMes=dm; else delete obj.diaMes;
     if(!obj.hora) delete obj.hora;
     if(!t) S.routine.tasks.push(obj);
     save(); closeSheet(); toast(t?'Atividade atualizada 🌸':'Atividade adicionada 🌱'); render();

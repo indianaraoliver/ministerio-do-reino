@@ -300,3 +300,22 @@ textarea{resize:vertical;min-height:70px}
 .goal-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .goal-tags span{font-size:12px;font-weight:700;padding:4px 10px;border-radius:20px}
 .goal-rem{cursor:pointer}
+
+/* ===== Trava de layout no celular (sem zoom automático e sem arrastar pro lado) ===== */
+html,body{overflow-x:hidden;max-width:100%;touch-action:pan-x pan-y;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+#app,.screen,.sheet,.card{max-width:100%}
+.overlay{overflow:hidden;touch-action:pan-y}
+.sheet{overflow-x:hidden;overscroll-behavior:contain;padding-left:16px;padding-right:16px}
+/* iPhone dá zoom sozinho em campos com fonte < 16px */
+input,select,textarea{font-size:16px;max-width:100%;min-width:0}
+input[type=time],input[type=date]{-webkit-appearance:none;appearance:none;display:block;min-height:48px;text-align:left}
+.field,.grid2,.grid3,.rstrip,.row{min-width:0}
+.grid2>*,.grid3>*{min-width:0}
+.sheet .chip{padding:9px 6px;font-size:12.5px}
+.sheet .chip .emo{font-size:19px}
+.sheet .rstrip{gap:4px}
+.sheet .rdot{max-width:none;min-width:0;font-size:10.5px}
+.remo{gap:5px}
+.remo button{width:38px;height:38px;font-size:18px}
+div.field{display:block;margin-bottom:14px}
+div.field>.flabel{font-size:13px;font-weight:600;color:var(--muted);margin-bottom:6px;display:block}
