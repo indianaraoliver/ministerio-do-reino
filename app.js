@@ -165,17 +165,57 @@ const app = () => document.getElementById('app');
 function go(r){ route=r; render(); window.scrollTo(0,0); }
 
 function chromeEl(){ let c=document.getElementById('chrome'); if(!c){ c=document.createElement('div'); c.id='chrome'; document.body.appendChild(c); } return c; }
+let _lastRoute=null;
+/* ---------- Animações (motion) ---------- */
+let _pop=null;                                   // elemento da rotina que acabou de ser marcado
+const reduzMov = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const FX_CORES=['#e39ec4','#b8a4e3','#d9b26a','#c96a9e','#8e6fd1'];
+function confettiAt(x,y,n,spread){
+  if(reduzMov()) return;
+  for(let i=0;i<n;i++){ const s=document.createElement('i'); s.className='cf';
+    const dx=(Math.random()-.5)*(spread||170), dy=-(Math.random()*90+20)+(spread>200?Math.random()*260:0);
+    s.style.cssText=`left:${x}px;top:${y}px;background:${FX_CORES[i%5]};--x:${dx|0}px;--y:${dy|0}px;animation-duration:${(.8+Math.random()*.6).toFixed(2)}s`;
+    document.body.appendChild(s); setTimeout(()=>s.remove(),1500); }
+}
+function runPop(){
+  if(!_pop) return; const el=document.querySelector(_pop); _pop=null; if(!el) return;
+  const alvo=el.querySelector('.rcheck')||el; alvo.classList.add('pop');
+  const r=alvo.getBoundingClientRect(); confettiAt(r.left+r.width/2, r.top+r.height/2, 16);
+}
+function runEnterFx(){
+  if(route==='ano' && !reduzMov()){ const n=document.getElementById('anoNum'); if(n){ const fim=+n.dataset.v||0, t0=performance.now();
+    const iv=setInterval(()=>{ const p=Math.min(1,(performance.now()-t0)/1400), e=1-Math.pow(1-p,3); n.textContent=Math.round(fim*e); if(p>=1) clearInterval(iv); },30); } }
+}
+function rotinaSemanaPct(){
+  if(!S.routine || !S.routine.tasks || !S.routine.tasks.length) return 0;
+  const ref=new Date(), wk=weekKeyOf(ref), days=weekDaysOf(ref), ts=S.routine.tasks.filter(t=>t.freq!=='mensal'); if(!ts.length) return 0;
+  return Math.round(ts.map(t=>weekRatio(t,days,wk).r).reduce((a,b)=>a+b,0)/ts.length*100);
+}
+function checkCelebrations(){
+  if(!S.meta) S.meta={};
+  const mk=currentMonthKey(), ms=mesStats();
+  if(ms.pct>=100 && S.meta.celebMes!==mk){ S.meta.celebMes=mk; save(); celebrate(`Meta de ${metaMes()}h de ${ms.mesNome} alcançada! 🎉`); return; }
+  const wk=weekKeyOf(new Date());
+  if(rotinaSemanaPct()>=100 && S.meta.celebRot!==wk){ S.meta.celebRot=wk; save(); celebrate('Rotina da semana 100% cumprida! 🌟'); }
+}
+function celebrate(msg){
+  const cr=document.querySelector('.topbar .crown'); if(cr){ cr.classList.remove('wiggle'); void cr.offsetWidth; cr.classList.add('wiggle'); }
+  confettiAt(window.innerWidth/2, 70, 46, 340);
+  const t=document.createElement('div'); t.className='toast celebrate'; t.textContent=msg; document.body.appendChild(t); setTimeout(()=>t.remove(),3400);
+}
 function render(){
   applyTheme();
   if(!S.settings.onboardingDone){ renderOnboarding(); chromeEl().innerHTML=''; return; }
   const views = { timer:viewTimer, agenda:viewAgenda, rotina:viewRotina, metas:viewMetas, ano:viewAno, contatos:viewContatos, stats:viewStats };
   const view = views[route] || viewTimer;
-  app().innerHTML = topbar() + `<div class="screen">${view()}</div>`;
+  const entering = route!==_lastRoute; _lastRoute=route;
+  app().innerHTML = topbar() + `<div class="screen ${entering?'enter':''}">${view()}</div>`;
   chromeEl().innerHTML = nav() + fabFor();   // barra e botão + no nível da página (ficam fixos de verdade)
   const act=document.querySelector('.nav a.active'); if(act) try{ act.scrollIntoView({inline:'center',block:'nearest'}); }catch(e){}
   bindCommon();
   const bind = { timer:bindTimer, agenda:bindAgenda, rotina:bindRotina, metas:bindMetas, ano:bindAno, contatos:bindContatos, stats:()=>{} }[route];
   bind && bind();
+  if(entering) runEnterFx(); runPop(); checkCelebrations();
   checkBanners();
 }
 
@@ -596,10 +636,10 @@ function viewAno(){
     <svg class="donut" viewBox="0 0 260 260" style="margin:8px auto">
       <circle cx="130" cy="130" r="${r}" fill="none" stroke="var(--bg-2)" stroke-width="22"/>
       <circle cx="130" cy="130" r="${r}" fill="none" stroke="url(#g)" stroke-width="22" stroke-linecap="round"
-        stroke-dasharray="${C}" stroke-dashoffset="${off}" transform="rotate(-90 130 130)"/>
+        stroke-dasharray="${C}" stroke-dashoffset="${off}" transform="rotate(-90 130 130)" class="arc" style="--c:${C};--off:${off}"/>
       <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
         <stop offset="0" stop-color="var(--rose)"/><stop offset="1" stop-color="var(--gold)"/></linearGradient></defs>
-      <text x="130" y="122" text-anchor="middle" font-size="40" font-weight="800" fill="var(--text)">${a.totalH.toFixed(0)}</text>
+      <text id="anoNum" data-v="${a.totalH.toFixed(0)}" x="130" y="122" text-anchor="middle" font-size="40" font-weight="800" fill="var(--text)">${a.totalH.toFixed(0)}</text>
       <text x="130" y="150" text-anchor="middle" font-size="15" fill="var(--muted)">de ${metaAno()} h</text>
     </svg>
     <div class="pill" style="margin-top:4px">${a.pct.toFixed(0)}% concluído</div>
@@ -1049,9 +1089,9 @@ function bindRotina(){
   document.querySelectorAll('[data-rhoje]').forEach(b=>b.onclick=()=>{ rotRef=new Date(); render(); });
   document.querySelectorAll('[data-rsel]').forEach(b=>b.onclick=()=>{ rotSel=b.dataset.rsel; render(); });
   document.querySelectorAll('[data-rcal]').forEach(b=>b.onclick=()=>{ const [id,iso]=b.dataset.rcal.split('|'); const t=S.routine.tasks.find(x=>x.id===id); if(!t) return;
-    const was=rDone(t,iso); rToggle(t,iso); if(!was && rDone(t,iso)) toast('Muito bem! ✓'); render(); });
-  document.querySelectorAll('[data-rtoggle]').forEach(b=>b.onclick=()=>{ const [id,day]=b.dataset.rtoggle.split('|'); rSet(id,day, rProg(id,day)>=1?0:1); render(); });
-  document.querySelectorAll('[data-rpart]').forEach(b=>b.onclick=()=>{ const [id,w,n]=b.dataset.rpart.split('|'); const tg=+n; rSet(id,w, rProg(id,w)>=tg?tg-1:tg); render(); });
+    const was=rDone(t,iso); rToggle(t,iso); if(!was && rDone(t,iso)){ toast('Muito bem! ✓'); _pop='[data-rcal="'+b.dataset.rcal+'"]'; } render(); });
+  document.querySelectorAll('[data-rtoggle]').forEach(b=>b.onclick=()=>{ const [id,day]=b.dataset.rtoggle.split('|'); const on=rProg(id,day)<1; rSet(id,day, on?1:0); if(on) _pop='[data-rtoggle="'+b.dataset.rtoggle+'"]'; render(); });
+  document.querySelectorAll('[data-rpart]').forEach(b=>b.onclick=()=>{ const [id,w,n]=b.dataset.rpart.split('|'); const tg=+n; const up=rProg(id,w)<tg; rSet(id,w, up?tg:tg-1); if(up) _pop='[data-rpart="'+b.dataset.rpart+'"]'; render(); });
   document.querySelectorAll('[data-tema]').forEach(b=>b.onclick=()=>{ const i=+b.dataset.tema, mk=currentMonthKey(); S.routine.temas[mk][i].feito=!S.routine.temas[mk][i].feito; save(); render(); });
   document.querySelectorAll('[data-temadel]').forEach(b=>b.onclick=()=>{ const i=+b.dataset.temadel, mk=currentMonthKey(); S.routine.temas[mk].splice(i,1); save(); render(); });
   document.querySelectorAll('[data-redit]').forEach(b=>b.onclick=()=>sheetRoutineTask(b.dataset.redit));

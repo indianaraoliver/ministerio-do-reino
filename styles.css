@@ -327,3 +327,30 @@ div.field>.flabel{font-size:13px;font-weight:600;color:var(--muted);margin-botto
 .pv-track i{display:block;height:100%}
 .pv-v{width:62px;text-align:right;font-size:12px;font-weight:700;color:var(--muted)}
 .pv-v.ok{color:#1d8a5f}
+
+/* ===== Motion ===== */
+@keyframes popCheck{0%{transform:scale(1)}40%{transform:scale(1.35)}70%{transform:scale(.92)}100%{transform:scale(1)}}
+.pop{animation:popCheck .45s ease}
+.cf{position:fixed;width:8px;height:8px;border-radius:2px;z-index:300;pointer-events:none;animation:conf 1s ease-out forwards}
+@keyframes conf{0%{transform:translate(-50%,-50%) rotate(0);opacity:1}100%{transform:translate(calc(-50% + var(--x)),calc(-50% + var(--y))) rotate(240deg);opacity:0}}
+@keyframes growX{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.screen.enter .barline .fill,.screen.enter .progress>span,.screen.enter .pv-track i{transform-origin:left center;animation:growX .9s cubic-bezier(.2,.8,.2,1) both}
+.screen.enter .barline:nth-child(2) .fill{animation-delay:.07s}.screen.enter .barline:nth-child(3) .fill{animation-delay:.14s}
+.screen.enter .barline:nth-child(4) .fill{animation-delay:.21s}.screen.enter .barline:nth-child(5) .fill{animation-delay:.28s}
+.screen.enter .barline:nth-child(n+6) .fill{animation-delay:.35s}
+.screen.enter .pv-row:nth-child(n+3) .pv-track i{animation-delay:.12s}.screen.enter .pv-row:nth-child(n+6) .pv-track i{animation-delay:.24s}
+@keyframes ringIn{from{stroke-dashoffset:var(--c)}to{stroke-dashoffset:var(--off)}}
+.screen.enter .donut .arc{animation:ringIn 1.4s cubic-bezier(.2,.8,.2,1) both}
+@keyframes sheetUp{0%{transform:translateY(100%)}70%{transform:translateY(-2.5%)}100%{transform:none}}
+.sheet{animation:sheetUp .5s cubic-bezier(.2,.8,.2,1)}
+.goal-rem{position:relative;overflow:hidden}
+@keyframes shine{from{left:-60%}to{left:130%}}
+.screen.enter .goal-rem::after{content:'';position:absolute;top:0;left:-60%;width:45%;height:100%;pointer-events:none;background:linear-gradient(100deg,transparent,rgba(217,178,106,.45),transparent);animation:shine 1.3s ease-in-out .4s both}
+@keyframes wiggle{0%,100%{transform:rotate(0)}20%{transform:rotate(-16deg) scale(1.15)}50%{transform:rotate(14deg) scale(1.15)}80%{transform:rotate(-6deg)}}
+.topbar .crown.wiggle{animation:wiggle .9s ease-in-out 2}
+@keyframes toastIn{0%{transform:translate(-50%,30px) scale(.8);opacity:0}60%{transform:translate(-50%,-4px) scale(1.04);opacity:1}100%{transform:translate(-50%,0);opacity:1}}
+.toast.celebrate{animation:toastIn .5s cubic-bezier(.2,.8,.2,1) both;font-weight:700;background:var(--rose-deep);font-size:15px;max-width:88%;text-align:center}
+@media (prefers-reduced-motion: reduce){
+  .pop,.sheet,.screen.enter .barline .fill,.screen.enter .progress>span,.screen.enter .pv-track i,.screen.enter .donut .arc,.topbar .crown.wiggle,.toast.celebrate{animation:none!important}
+  .screen.enter .goal-rem::after{display:none}
+}
