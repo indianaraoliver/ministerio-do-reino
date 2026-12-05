@@ -472,7 +472,7 @@ function viewAgenda(){
 
   <div class="section-title">Próximos compromissos</div>
   ${prox.length? `<div class="card">${prox.map(p=>{const m=modById(p.mod);
-    const extras=[p.time?('🕐 '+p.time):'', p.plannedMin?('meta '+fmtH(p.plannedMin)):'', p.note].filter(Boolean).join(' · ');
+    const extras=[p.time?('🕐 '+p.time):'', p.plannedMin?('meta '+fmtH(p.plannedMin)):'', p.note, repLabel(p)].filter(Boolean).join(' · ');
     return `<div class="list-item" data-day="${p.date}">
       <div class="avatar" style="background:${m.cor}">${ic(m)}</div>
       <div style="flex:1"><b>${m.nome}</b><div class="small muted">${DOW[parseISO(p.date).getDay()]}, ${fmtDataBR(p.date)}${extras?' · '+esc(extras):''}</div></div>
@@ -491,7 +491,7 @@ function sheetDay(iso){
     <h3>${DOW[parseISO(iso).getDay()]}, ${fmtDataBR(iso)}</h3>
     <div class="section-title" style="margin-top:14px">Programado</div>
     ${plans.length? plans.map(p=>{const m=modById(p.mod);
-        const sub=[p.time?('🕐 '+p.time):'', p.note].filter(Boolean);
+        const sub=[p.time?('🕐 '+p.time):'', p.note, repLabel(p)].filter(Boolean);
         return `<div class="list-item">
         <div class="avatar" style="background:${m.cor}">${ic(m)}</div>
         <div style="flex:1"><b>${m.nome}</b>${p.plannedMin?` · <span class="muted">meta ${fmtH(p.plannedMin)}</span>`:''}
@@ -513,7 +513,16 @@ function sheetDay(iso){
     const p0=plans[0];
     sheetConfirmSession(p0?p0.mod:'campo', (p0&&p0.plannedMin)?p0.plannedMin:60);
     setTimeout(()=>{const f=document.getElementById('f-date');if(f)f.value=iso;},50); };
-  document.querySelectorAll('[data-delplan]').forEach(b=>b.onclick=()=>{ S.planned=S.planned.filter(x=>x.id!==b.dataset.delplan); save(); closeSheet(); render(); });
+  document.querySelectorAll('[data-delplan]').forEach(b=>b.onclick=()=>{ const p=S.planned.find(x=>x.id===b.dataset.delplan); if(!p) return;
+    if(!p.serie){ S.planned=S.planned.filter(x=>x.id!==p.id); save(); closeSheet(); render(); return; }
+    const prox=S.planned.filter(x=>x.serie===p.serie && x.date>=p.date).length;
+    openSheet(`<h3>Remover programação</h3>
+      <p class="muted small" style="margin:0 0 14px">${esc(modById(p.mod).nome)} · ${repLabel(p)}</p>
+      <button class="btn soft" id="delUm">Só deste dia (${fmtDataBR(p.date)})</button>
+      <button class="btn danger" id="delSerie" style="margin-top:10px">Deste dia em diante (${prox} dia${prox>1?'s':''})</button>`);
+    document.getElementById('delUm').onclick=()=>{ S.planned=S.planned.filter(x=>x.id!==p.id); save(); closeSheet(); toast('Removido deste dia'); render(); };
+    document.getElementById('delSerie').onclick=()=>{ S.planned=S.planned.filter(x=>!(x.serie===p.serie && x.date>=p.date)); save(); closeSheet(); toast(`${prox} dias removidos`); render(); };
+  });
 }
 function sheetPlan(iso){
   iso=iso||todayISO();
@@ -527,16 +536,49 @@ function sheetPlan(iso){
         ${fieldNum('pmins','Minutos',0)}
       </div></div>
     ${fieldText('time','Horário (opcional)','','time')}
-    <label class="field"><span class="flabel">Observação (opcional)</span><input id="f-note" placeholder="Ex.: com a irmã Ana"></label>
+    <label class="field"><span class="flabel">Observação (opcional)</span><input id="f-note" placeholder="Ex.: campo em Santa Maria"></label>
+    <label class="repcheck"><input type="checkbox" id="f-rep"><span id="repTxt">🔁 Repetir toda semana</span></label>
+    <div id="repWrap" style="display:none">
+      ${fieldDate('repfim','Repetir até',repFimPadrao(iso))}
+      <div class="small muted" id="repInfo" style="margin:-6px 2px 14px"></div>
+    </div>
     <button class="btn gold" id="savePlan">Adicionar à agenda</button>
   `);
   bindModSelect();
+  const repOn=()=>document.getElementById('f-rep').checked ? '1' : '';
+  const upd=()=>{ const rep=repOn(), d=parseISO(val('f-date')||iso), dia=DOW_full(DOWK[d.getDay()]).toLowerCase();
+    document.getElementById('repTxt').textContent=`🔁 Repetir toda ${dia}`;
+    document.getElementById('repWrap').style.display=rep?'block':'none';
+    if(rep){ const ds=repDates(val('f-date'),rep,val('f-repfim'));
+      document.getElementById('repInfo').innerHTML=`Toda ${dia} — <b>${ds.length}</b> dia${ds.length>1?'s':''} na agenda`; } };
+  ['f-rep','f-date','f-repfim'].forEach(id=>{ const e=document.getElementById(id); if(e){ e.onchange=upd; e.oninput=upd; } });
+  upd();
   document.getElementById('savePlan').onclick=()=>{
     const plannedMin=(+val('f-phoras')||0)*60 + (+val('f-pmins')||0);
-    S.planned.push({id:uid(),date:val('f-date'),mod:currentModSel,note:val('f-note').trim(),plannedMin,time:val('f-time')});
-    save(); closeSheet(); toast('Programado! 📅'); render(); scheduleReminders();
+    const base={mod:currentModSel,note:val('f-note').trim(),plannedMin,time:val('f-time')};
+    const rep=repOn(), date=val('f-date'); if(!date){ toast('Escolha a data 🙂'); return; }
+    if(!rep){ S.planned.push(Object.assign({id:uid(),date},base)); save(); closeSheet(); toast('Programado! 📅'); render(); scheduleReminders(); return; }
+    const ds=repDates(date,rep,val('f-repfim')), serie=uid();
+    ds.forEach(d=>S.planned.push(Object.assign({id:uid(),date:d,serie,rep},base)));
+    save(); closeSheet(); toast(`Programado em ${ds.length} dias 🔁`); render(); scheduleReminders();
   };
 }
+// datas da repetição: semanal (1), quinzenal (2) ou mensal (m), do dia inicial até a data final (máx. 1 ano)
+function repDates(ini,rep,fim){
+  if(!ini) return []; const start=parseISO(ini); let end=fim?parseISO(fim):parseISO(repFimPadrao(ini));
+  const cap=new Date(start); cap.setFullYear(cap.getFullYear()+1); if(end>cap) end=cap; if(end<start) end=new Date(start);
+  const out=[];
+  if(rep==='m'){ const dia=start.getDate();
+    for(let i=0;;i++){ const y=start.getFullYear(), m=start.getMonth()+i, dim=new Date(y,m+1,0).getDate(); const d=new Date(y,m,Math.min(dia,dim)); if(d>end) break; out.push(toISO(d)); } }
+  else { const step=(+rep||1)*7; for(let d=new Date(start); d<=end; d.setDate(d.getDate()+step)) out.push(toISO(d)); }
+  return out;
+}
+// padrão: até o fim do ano de serviço (31/ago); se faltar menos de 2 meses, mais 3 meses
+function repFimPadrao(ini){ const s=parseISO(ini||todayISO()); const {end}=serviceYearBounds(s);
+  const min=new Date(s); min.setMonth(min.getMonth()+2);
+  if(end<min){ const e=new Date(s); e.setMonth(e.getMonth()+3); return toISO(e); } return toISO(end); }
+function repLabel(p){ if(!p.serie) return ''; const d=parseISO(p.date);
+  return p.rep==='m' ? `🔁 todo dia ${d.getDate()}` : `🔁 ${p.rep==='2'?'a cada 2 sem.':'toda '+DOW_full(DOWK[d.getDay()]).toLowerCase()}`; }
 
 /* ================================================================
    TELA 3 — ANO DE SERVIÇO
