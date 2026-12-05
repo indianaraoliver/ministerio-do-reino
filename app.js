@@ -193,6 +193,11 @@ function rotinaSemanaPct(){
 }
 function checkCelebrations(){
   if(!S.meta) S.meta={};
+  if(S.routine && S.routine.tasks && !S.routine.habCeleb){ S.routine.habCeleb={}; S.routine.tasks.forEach(t=>{ const h=habitStatus(t); if(h&&(h.st==='habito'||h.st==='risco')) S.routine.habCeleb[t.id]=1; }); save(); }   // 1ª vez: registra os que já são hábito, sem festa
+  if(S.routine && S.routine.tasks){
+    for(const t of S.routine.tasks){ const h=habitStatus(t); if(!h) continue; const fixo=h.st==='habito'||h.st==='risco';
+      if(fixo && !S.routine.habCeleb[t.id]){ S.routine.habCeleb[t.id]=1; save(); celebrate(`"${t.nome}" já faz parte da sua rotina! 🌱`); return; }
+      if(!fixo && S.routine.habCeleb[t.id]){ delete S.routine.habCeleb[t.id]; save(); } } }
   const mk=currentMonthKey(), ms=mesStats();
   if(ms.pct>=100 && S.meta.celebMes!==mk){ S.meta.celebMes=mk; save(); celebrate(`Meta de ${metaMes()}h de ${ms.mesNome} alcançada! 🎉`); return; }
   const wk=weekKeyOf(new Date());
@@ -904,6 +909,59 @@ function monthRatio(t,ref){
   if(isDayTask(t)){ const sd=monthSchedDays(t,ref), dc=sd.filter(d=>rProg(t.id,d)>=1).length; return { r: sd.length?dc/sd.length:0, lbl:`${dc}/${sd.length} dias` }; }
   const weeks=monthWeeks(ref), dn=weeks.filter(w=>rProg(t.id,w)>=(t.partes||1)).length; return { r: weeks.length?dn/weeks.length:0, lbl:`${dn}/${weeks.length} sem.` };
 }
+/* ----- Hábitos: 7 vezes seguidas = faz parte da rotina; mais de 2 falhas seguidas = perde ----- */
+const HAB_META=7, HAB_TOLERA=2;
+function habitStatus(t){
+  if(isMensal(t)) return null;                       // mensal: não entra na contagem de hábito
+  const pref=t.id+'|', keys=Object.keys(S.routine.prog).filter(k=>k.startsWith(pref)).map(k=>k.slice(pref.length)).sort();
+  const un = isDayTask(t) ? 'dia' : 'semana', uns = isDayTask(t) ? 'dias' : 'semanas';
+  if(!keys.length) return { st:'novo', run:0, miss:0, un, uns };
+  const hoje=new Date(), tISO=todayISO();
+  let lim=new Date(hoje); lim.setDate(lim.getDate()-180);
+  let ini=parseISO(keys[0]); if(ini<lim) ini=lim;
+  const occ=[];                                       // ocorrências programadas: {done, atual}
+  if(isDayTask(t)){
+    for(let d=new Date(ini); toISO(d)<=tISO; d.setDate(d.getDate()+1)){ const iso=toISO(d); if(!rOccurs(t,iso)) continue;
+      occ.push({ done:rProg(t.id,iso)>=1, atual: iso===tISO }); }
+  } else {
+    const wkHoje=weekKeyOf(hoje);
+    for(let d=startOfWeek(ini); toISO(d)<=wkHoje; d.setDate(d.getDate()+7)){ const wk=toISO(d);
+      occ.push({ done:rProg(t.id,wk)>=(t.partes||1), atual: wk===wkHoje }); }
+  }
+  if(occ.length && occ[occ.length-1].atual && !occ[occ.length-1].done) occ.pop();   // hoje / esta semana ainda dá tempo
+  let habit=false, run=0, miss=0, perdeu=false, best=0;
+  occ.forEach(o=>{
+    if(o.done){ run++; miss=0; if(run>best) best=run; if(run>=HAB_META){ habit=true; perdeu=false; } }
+    else { miss++; run=0; if(habit && miss>HAB_TOLERA){ habit=false; perdeu=true; } }
+  });
+  const st = habit ? (miss>0 ? 'risco' : 'habito') : (perdeu ? 'perdeu' : 'formando');
+  return { st, run, miss, un, uns, best };
+}
+function habitBadge(t){
+  const h=habitStatus(t); if(!h) return '';
+  const dots=(n)=>`<span class="hab-dots">${Array.from({length:HAB_META},(_,i)=>`<i class="${i<n?'on':''}"></i>`).join('')}</span>`;
+  const plural=(n)=> n===1? h.un : h.uns;
+  if(h.st==='habito') return `<div class="hab ok">✅ <b>Já faz parte da sua rotina</b> · ${h.run} ${plural(h.run)} seguid${h.un==='dia'?'os':'as'}</div>`;
+  if(h.st==='risco')  return `<div class="hab risk">⚠️ <b>Em risco:</b> ${h.miss} ${plural(h.miss)} sem fazer — mais ${HAB_TOLERA-h.miss+1>1?HAB_TOLERA-h.miss+1+' '+h.uns:'1 '+h.un} e você perde o hábito</div>`;
+  if(h.st==='perdeu') return `<div class="hab lost">🔄 <b>Estabilize de novo</b> ${dots(h.run)} ${h.run}/${HAB_META}</div>`;
+  if(h.st==='novo')   return `<div class="hab new">🌱 <b>Criando hábito</b> ${dots(0)} 0/${HAB_META}</div>`;
+  return `<div class="hab new">🌱 <b>Criando hábito</b> ${dots(h.run)} ${h.run}/${HAB_META}</div>`;
+}
+function habitResumo(){
+  const hs=S.routine.tasks.map(t=>({t,h:habitStatus(t)})).filter(x=>x.h);
+  if(!hs.length) return '';
+  const c=k=>hs.filter(x=>x.h.st===k).length;
+  const fixos=c('habito'), risco=c('risco'), form=c('formando')+c('novo'), perd=c('perdeu');
+  return `<div class="card hab-sum">
+    <div class="small muted" style="margin-bottom:8px">Seus hábitos (7 vezes seguidas = faz parte da rotina)</div>
+    <div class="hab-grid">
+      <div><b style="color:#1d8a5f">${fixos+risco}</b><span>na rotina</span></div>
+      <div><b style="color:var(--lav-deep)">${form}</b><span>se formando</span></div>
+      <div><b style="color:#c47f17">${risco}</b><span>em risco</span></div>
+      <div><b style="color:var(--rose-deep)">${perd}</b><span>p/ estabilizar</span></div>
+    </div></div>`;
+}
+
 function rBar(t,ratio,label){ const pct=Math.round(Math.min(1,ratio)*100);
   return `<div class="barline"><div class="lbl"><span>${t.emo} ${esc(t.nome)}</span><span class="muted">${label} · ${pct}%</span></div>
     <div class="track"><div class="fill" style="width:${pct}%;background:${t.cor}"></div></div></div>`; }
@@ -932,7 +990,7 @@ function rotinaLista(){
       const w=weekRatio(t,days,wk);
       return `<div class="card">
         <div class="row between"><div class="row" style="gap:10px">${av}<div><b>${esc(t.nome)}</b><div class="small muted">${freqLabel(t)}${hora} · ${w.lbl} nesta semana</div></div></div>${edit}</div>
-        <div class="rstrip" style="margin-top:12px">${strip}</div></div>`;
+        <div class="rstrip" style="margin-top:12px">${strip}</div>${habitBadge(t)}</div>`;
     }
     if(isMensal(t)){ const mk=toISO(ref).slice(0,7), ok=rProg(t.id,mk)>=1;
       return `<div class="card">
@@ -945,7 +1003,7 @@ function rotinaLista(){
       : `<button class="btn ${done>=1?'gold':'soft'} sm" data-rpart="${t.id}|${wk}|1" style="width:100%">${done>=1?'✓ Concluído esta semana':'Marcar como concluído'}</button>`;
     return `<div class="card">
       <div class="row between"><div class="row" style="gap:10px">${av}<div><b>${esc(t.nome)}</b><div class="small muted">${freqLabel(t)}${sched}</div></div></div>${edit}</div>
-      <div style="margin-top:12px">${ctl}</div></div>`;
+      <div style="margin-top:12px">${ctl}</div>${habitBadge(t)}</div>`;
   };
   const grupos=Object.keys(AREAS).map(k=>{ const ts=tasks.filter(t=>(t.cat||'espiritual')===k); if(!ts.length) return '';
     return `<div class="section-title">${AREAS[k].emo} ${AREAS[k].nome}</div>${ts.map(card).join('')}`; }).join('');
@@ -971,6 +1029,7 @@ function rotinaLista(){
     <div class="big-num" style="color:#fff;margin-top:4px">${wOverall}%</div>
     <div class="small" style="opacity:.9">da rotina cumprida nesta semana</div>
   </div>
+  ${habitResumo()}
   ${grupos}
   <button class="btn ghost" id="addTask" style="margin:14px 0 6px">＋ Adicionar atividade</button>
   <div class="section-title">Progresso da semana</div>

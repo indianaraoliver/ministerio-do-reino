@@ -354,3 +354,16 @@ div.field>.flabel{font-size:13px;font-weight:600;color:var(--muted);margin-botto
   .pop,.sheet,.screen.enter .barline .fill,.screen.enter .progress>span,.screen.enter .pv-track i,.screen.enter .donut .arc,.topbar .crown.wiggle,.toast.celebrate{animation:none!important}
   .screen.enter .goal-rem::after{display:none}
 }
+
+/* ===== Hábitos ===== */
+.hab{margin-top:10px;font-size:12.5px;padding:8px 10px;border-radius:12px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;line-height:1.35}
+.hab.ok{background:#e6f6ee;color:#1d8a5f}
+.hab.risk{background:#fff3dc;color:#a8701b}
+.hab.lost{background:#fdecef;color:#b5466b}
+.hab.new{background:var(--bg-2);color:var(--lav-deep)}
+.hab-dots{display:inline-flex;gap:3px;margin:0 2px}
+.hab-dots i{width:9px;height:9px;border-radius:50%;background:rgba(0,0,0,.1)}
+.hab-dots i.on{background:currentColor}
+.hab-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;text-align:center}
+.hab-grid b{display:block;font-size:22px;line-height:1.1}
+.hab-grid span{font-size:11px;color:var(--muted)}
