@@ -608,6 +608,8 @@ function viewAno(){
   <div class="banner" style="background:${verdict.bg};color:${verdict.fg}"><span class="emo">${verdict.emo}</span>
     <div class="txt"><b>${verdict.title}</b> ${verdict.msg}</div></div>
 
+  ${previsaoAgendaAno(a)}
+
   <div class="grid2">
     <div class="card center"><div class="small muted">Faltam</div><div class="big-num">${a.restanteMeta.toFixed(0)}</div><div class="small muted">horas</div></div>
     <div class="card center"><div class="small muted">Dias restantes</div><div class="big-num">${a.diasRestantes}</div><div class="small muted">até 31/ago</div></div>
@@ -662,6 +664,43 @@ function chartAno(){
     ${bars}
   </svg>`;
 }
+// Previsão do ano considerando o que já foi feito + o que está programado na Agenda (de hoje até 31/ago)
+function previsaoAgendaAno(a){
+  const tISO=todayISO();
+  const prog=S.planned.filter(p=>p.date>=tISO && p.date<=a.endISO);
+  const progMin=prog.reduce((s,p)=>s+(p.plannedMin||0),0);
+  const metaMin=metaAno()*60, totMin=a.totalMin+progMin, faltaMin=Math.max(0,metaMin-totMin);
+  const pFeito=Math.min(100,a.totalMin/metaMin*100), pProg=Math.min(100-pFeito,progMin/metaMin*100);
+  const ok=totMin>=metaMin;
+  // meses restantes do ano de serviço (do mês atual até agosto)
+  const meses=[]; const end=parseISO(a.endISO); const hoje=new Date();
+  for(let d=new Date(hoje.getFullYear(),hoje.getMonth(),1); d<=end; d=new Date(d.getFullYear(),d.getMonth()+1,1)){
+    const y=d.getFullYear(), m=d.getMonth(), ini=`${y}-${pad(m+1)}-01`, fim=`${y}-${pad(m+1)}-${pad(new Date(y,m+1,0).getDate())}`;
+    const feito=minutesInRange(ini,fim)+historicInRange(ini,fim)+abonoInRange(ini,fim);
+    const pr=S.planned.filter(p=>p.date>=(ini>tISO?ini:tISO) && p.date<=fim).reduce((s,p)=>s+(p.plannedMin||0),0);
+    meses.push({nome:MESES[m], feito, pr, tot:feito+pr});
+  }
+  const mm=metaMes()*60;
+  const linhas=meses.map(x=>{ const pf=Math.min(100,x.feito/mm*100), pp=Math.min(100-pf,x.pr/mm*100), bate=x.tot>=mm;
+    return `<div class="pv-row"><span class="pv-m">${x.nome}</span>
+      <div class="pv-track"><i style="width:${pf}%;background:var(--grad-gold)"></i><i style="width:${pp}%;background:var(--lav)"></i></div>
+      <span class="pv-v ${bate?'ok':''}">${fmtHnum(x.tot)}h${bate?' ✓':''}</span></div>`; }).join('');
+  const semProg=meses.filter(x=>x.pr===0 && x.feito<mm).map(x=>x.nome);
+  return `
+  <div class="section-title">📅 Previsão com a sua agenda</div>
+  <div class="card">
+    <div class="row between"><b>${fmtHnum(totMin)} de ${metaAno()} h</b><span class="pill">${Math.round(totMin/metaMin*100)}%</span></div>
+    <div class="progress" style="margin-top:10px;display:flex"><span style="width:${pFeito}%;border-radius:20px 0 0 20px"></span><span style="width:${pProg}%;background:var(--lav);border-radius:0 20px 20px 0"></span></div>
+    <div class="row small muted" style="gap:14px;margin-top:8px"><span><i class="lg" style="background:var(--gold)"></i> feito ${fmtHnum(a.totalMin)}h</span><span><i class="lg" style="background:var(--lav)"></i> programado ${fmtHnum(progMin)}h</span></div>
+    <div class="banner" style="margin:12px 0 0;background:${ok?'#e6f6ee':'#fff6e3'};color:${ok?'#1d8a5f':'#a8701b'}"><span class="emo">${ok?'🎉':'🗓️'}</span>
+      <div class="txt">${ok
+        ? `<b>Se cumprir tudo o que programou, você bate a meta do ano!</b> Fecharia com ${fmtHnum(totMin)}h.`
+        : `<b>Com o que está programado, ainda faltam ${fmtHnum(faltaMin)}h</b> para as ${metaAno()}h. Programe mais na Agenda${semProg.length?` — ${semProg.length===1?'o mês':'os meses'} de <b>${semProg.join(', ')}</b> ainda ${semProg.length===1?'está':'estão'} sem nada programado`:''}.`}</div></div>
+    <div class="small muted" style="margin:14px 0 6px">Mês a mês (feito + programado, meta ${metaMes()}h):</div>
+    ${linhas}
+  </div>`;
+}
+
 function monthlyBreakdown(a){
   const {start}=serviceYearBounds();
   let html='';
