@@ -377,3 +377,10 @@ div.field>.flabel{font-size:13px;font-weight:600;color:var(--muted);margin-botto
 .hab-col li:first-child{border-top:0}
 .hab-col li span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hab-col li em{font-style:normal;color:var(--muted);font-size:12px;flex-shrink:0}
+/* ===== Resumo do dia (Início) ===== */
+.hoje-big{font-size:24px;font-weight:800;line-height:1.2}
+.hoje-msg{margin-top:10px;font-size:13px;padding:9px 11px;border-radius:12px;background:#fff6e3;color:#a8701b}
+.hoje-msg.ok{background:#e6f6ee;color:#1d8a5f}
+.hoje-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center;font-size:13px;padding:7px 0;border-top:1px solid var(--line)}
+.hoje-m{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hoje-st{min-width:70px;text-align:right;font-size:12px}

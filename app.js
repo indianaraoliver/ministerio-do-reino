@@ -314,10 +314,32 @@ function viewTimer(){
 
   ${goalReminderHTML()}
   <div class="section-title">Hoje</div>
+  ${hojeResumo(todayISO())}
   ${sessionsHTMLdia(todayISO()) || `<div class="card flat empty"><span class="emo">🕊️</span>Nenhum registro hoje ainda.<br>Toque em <b>Iniciar</b> quando começar seu serviço.</div>`}
   `;
 }
 
+// Soma do dia: horas feitas (todas as modalidades) × horas planejadas na Agenda para hoje
+function hojeResumo(iso){
+  const ses=S.sessions.filter(s=>s.date===iso), plans=S.planned.filter(p=>p.date===iso);
+  const feito=ses.reduce((a,s)=>a+(s.minutes||0),0), plano=plans.reduce((a,p)=>a+(p.plannedMin||0),0);
+  if(!ses.length && !plano) return '';
+  if(!plano) return `<div class="card hoje-sum"><div class="row between"><div><div class="small muted">Total de hoje</div><div class="hoje-big">${fmtH(feito)}</div></div>
+    <div class="small muted" style="text-align:right;max-width:55%">Nada planejado para hoje na Agenda</div></div></div>`;
+  const pct=Math.min(100,Math.round(feito/plano*100)), falta=Math.max(0,plano-feito), ok=feito>=plano;
+  const mods=[...new Set(plans.map(p=>p.mod).concat(ses.map(s=>s.mod)))];
+  const linhas=mods.map(id=>{ const m=modById(id);
+    const f=ses.filter(s=>s.mod===id).reduce((a,s)=>a+(s.minutes||0),0), p=plans.filter(x=>x.mod===id).reduce((a,x)=>a+(x.plannedMin||0),0);
+    const st = !p ? `<span class="muted">fora do plano</span>` : f>=p ? `<span style="color:#1d8a5f">✓</span>` : `<span class="muted">falta ${fmtH(p-f)}</span>`;
+    return `<div class="hoje-row"><span class="hoje-m">${ic(m)} ${m.nome}</span><span><b>${fmtH(f)}</b>${p?` <span class="muted">/ ${fmtH(p)}</span>`:''}</span><span class="hoje-st">${st}</span></div>`; }).join('');
+  return `<div class="card hoje-sum">
+    <div class="row between"><div><div class="small muted">Feito hoje × planejado</div><div class="hoje-big">${fmtH(feito)} <span class="muted" style="font-size:16px;font-weight:600">de ${fmtH(plano)}</span></div></div>
+      <span class="pill">${pct}%</span></div>
+    <div class="progress" style="margin-top:10px"><span style="width:${pct}%"></span></div>
+    <div class="hoje-msg ${ok?'ok':''}">${ok?`🎉 Você alcançou as horas planejadas para hoje!${feito>plano?` (+${fmtH(feito-plano)} além do plano)`:''}`:`⏳ Faltam <b>${fmtH(falta)}</b> para completar o planejado de hoje.`}</div>
+    <div style="margin-top:10px">${linhas}</div>
+  </div>`;
+}
 function sessionsHTMLdia(iso){
   const list=S.sessions.filter(s=>s.date===iso).sort((a,b)=>b.id.localeCompare(a.id));
   if(!list.length) return '';
