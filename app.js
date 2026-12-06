@@ -265,7 +265,8 @@ function updateTimerNotification(){
     if(timer.running){
       const m=modById(timer.mod); const ini=new Date(timer.start - timer.elapsed);
       reg.showNotification('⏱️ Cronômetro em andamento', {
-        body:`${m.nome} — contando desde ${pad(ini.getHours())}:${pad(ini.getMinutes())}. Toque para voltar e registrar.`,
+        body:(()=>{ const a=timerAlvo(), rest=a?a.min*60000-currentElapsedMs():0;
+          return `${m.nome} — contando desde ${pad(ini.getHours())}:${pad(ini.getMinutes())}.`+(rest>0?` Termina às ${hhmm(Date.now()+rest)}.`:'')+` Toque para voltar e registrar.`; })(),
         tag:'cronometro', requireInteraction:true, silent:true
       });
     } else { reg.getNotifications({tag:'cronometro'}).then(ns=>ns.forEach(n=>n.close())); }
@@ -290,6 +291,7 @@ function viewTimer(){
         <div class="timer-mod" id="tMod">${ic(m)} ${m.nome}</div>
       </div></div>
     </div>
+    <div id="tFim"></div>
     <div class="section-title" style="margin-top:16px">Escolha a modalidade</div>
     <div class="grid2" id="modGrid" style="grid-template-columns:repeat(3,1fr)">
       ${MODALIDADES.map(x=>`
@@ -348,6 +350,29 @@ function hojeResumo(iso){
     <div style="margin-top:10px">${linhas}</div>
   </div>`;
 }
+// Alvo do cronômetro: quanto desta modalidade falta para fechar o planejado de hoje
+function timerAlvo(){
+  const iso=todayISO(), ses=S.sessions.filter(s=>s.date===iso), plans=S.planned.filter(p=>p.date===iso);
+  const plano=plans.reduce((a,p)=>a+(p.plannedMin||0),0); if(!plano) return null;
+  const feito=ses.reduce((a,s)=>a+(s.minutes||0),0), falta=plano-feito; if(falta<=0) return null;
+  const outras=[...new Set(plans.map(p=>p.mod))].filter(id=>id!==timer.mod && !ses.some(s=>s.mod===id));
+  if(!outras.length) return {min:falta, total:true};          // é a última: completa o restante do dia
+  const pm=plans.filter(p=>p.mod===timer.mod).reduce((a,p)=>a+(p.plannedMin||0),0);
+  const fm=ses.filter(s=>s.mod===timer.mod).reduce((a,s)=>a+(s.minutes||0),0);
+  const r=Math.min(falta,pm-fm); return r>0 ? {min:r, total:false} : null;  // ainda há outras: só o planejado desta
+}
+function hhmm(t){ const d=new Date(t); return pad(d.getHours())+':'+pad(d.getMinutes()); }
+function paintFim(){
+  const el=document.getElementById('tFim'); if(!el) return;
+  const a=timerAlvo(), ms=currentElapsedMs(), nome=esc(modById(timer.mod).nome);
+  if(!a){ el.innerHTML=''; return; }
+  if(!timer.running && !ms){ el.innerHTML=`<div class="tfim">🎯 Para fechar hoje: <b>${fmtH(a.min)}</b> de ${nome}</div>`; return; }
+  const rest=a.min*60000-ms;
+  if(rest<=0){ el.innerHTML=`<div class="tfim ok">✅ ${a.total?'Horas de hoje completas':'Tempo planejado de '+nome+' cumprido'} — pode registrar.</div>`; return; }
+  el.innerHTML = timer.running
+    ? `<div class="tfim">Começou às <b>${hhmm(Date.now()-ms)}</b> · faça ${nome} até <b class="tfim-h">${hhmm(Date.now()+rest)}</b></div>`
+    : `<div class="tfim">⏸ Pausado · faltam <b>${fmtH(Math.ceil(rest/60000))}</b> de ${nome}</div>`;
+}
 function sessionsHTMLdia(iso){
   const list=S.sessions.filter(s=>s.date===iso).sort((a,b)=>b.id.localeCompare(a.id));
   if(!list.length) return '';
@@ -389,6 +414,7 @@ function paintTimer(){
   const el=document.getElementById('tTime'); if(!el)return;
   el.textContent = h? `${h}:${pad(mn)}:${pad(sc)}` : `${pad(mn)}:${pad(sc)}`;
   const m=modById(timer.mod); const md=document.getElementById('tMod'); if(md) md.innerHTML=`${ic(m)} ${esc(m.nome)}`;
+  paintFim();
 }
 function stopTimerSave(){
   const ms=currentElapsedMs(); const minutes=Math.max(1,Math.round(ms/60000));
