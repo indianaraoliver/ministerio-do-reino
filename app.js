@@ -330,13 +330,21 @@ function hojeResumo(iso){
   const mods=[...new Set(plans.map(p=>p.mod).concat(ses.map(s=>s.mod)))];
   const linhas=mods.map(id=>{ const m=modById(id);
     const f=ses.filter(s=>s.mod===id).reduce((a,s)=>a+(s.minutes||0),0), p=plans.filter(x=>x.mod===id).reduce((a,x)=>a+(x.plannedMin||0),0);
-    const st = !p ? `<span class="muted">fora do plano</span>` : f>=p ? `<span style="color:#1d8a5f">✓</span>` : `<span class="muted">falta ${fmtH(p-f)}</span>`;
-    return `<div class="hoje-row"><span class="hoje-m">${ic(m)} ${m.nome}</span><span><b>${fmtH(f)}</b>${p?` <span class="muted">/ ${fmtH(p)}</span>`:''}</span><span class="hoje-st">${st}</span></div>`; }).join('');
+    // vale o total do dia: modalidade planejada que foi feita = cumprida (não importa se durou um pouco menos)
+    const st = !p ? `<span class="muted">fora do plano</span>` : f>0 ? `<span style="color:#1d8a5f">✓ feito</span>` : `<span class="muted">a fazer</span>`;
+    return `<div class="hoje-row"><span class="hoje-m">${ic(m)} ${m.nome}</span><span><b>${f?fmtH(f):'—'}</b></span><span class="hoje-st">${st}</span></div>`; }).join('');
+  // o que falta vai para uma modalidade planejada ainda não feita; se já fez todas, completa com Carta
+  const pendentes=[...new Set(plans.map(p=>p.mod))].filter(id=>!ses.some(s=>s.mod===id));
+  const comp = pendentes.length ? pendentes[0] : 'carta', mc=modById(comp);
+  const sugestao = pendentes.length
+    ? `Falta fazer ${pendentes.map(id=>`<b>${modById(id).nome}</b>`).join(', ')} — complete com ${pendentes.length>1?'elas':'ela'}.`
+    : `Complete com <b>${ic(mc)} ${mc.nome}</b>.`;
   return `<div class="card hoje-sum">
     <div class="row between"><div><div class="small muted">Feito hoje × planejado</div><div class="hoje-big">${fmtH(feito)} <span class="muted" style="font-size:16px;font-weight:600">de ${fmtH(plano)}</span></div></div>
       <span class="pill">${pct}%</span></div>
     <div class="progress" style="margin-top:10px"><span style="width:${pct}%"></span></div>
-    <div class="hoje-msg ${ok?'ok':''}">${ok?`🎉 Você alcançou as horas planejadas para hoje!${feito>plano?` (+${fmtH(feito-plano)} além do plano)`:''}`:`⏳ Faltam <b>${fmtH(falta)}</b> para completar o planejado de hoje.`}</div>
+    <div class="hoje-msg ${ok?'ok':''}">${ok?`🎉 Você alcançou as horas planejadas para hoje!${feito>plano?` (+${fmtH(feito-plano)} além do plano)`:''}`:`⏳ Faltam <b>${fmtH(falta)}</b> para completar as horas de hoje. ${sugestao}`}</div>
+    ${ok?'':`<button class="btn soft sm" data-completar="${comp}" style="width:100%;margin-top:10px">▶ Completar ${fmtH(falta)} com ${mc.nome}</button>`}
     <div style="margin-top:10px">${linhas}</div>
   </div>`;
 }
@@ -354,6 +362,7 @@ function sessionsHTMLdia(iso){
 }
 
 function bindTimer(){
+  document.querySelectorAll('[data-completar]').forEach(b=>b.onclick=()=>{ if(timer.running){ toast('O cronômetro já está rodando ⏱️'); return; } timer.mod=b.dataset.completar; saveTimerState(); render(); window.scrollTo({top:0,behavior:'smooth'}); toast('Modalidade '+modById(timer.mod).nome+' selecionada — toque em Iniciar'); });
   document.querySelectorAll('#modGrid .chip').forEach(c=>c.onclick=()=>{ timer.mod=c.dataset.mod; saveTimerState(); render(); });
   document.getElementById('btnStart').onclick=toggleTimer;
   document.getElementById('btnStop').onclick=stopTimerSave;
