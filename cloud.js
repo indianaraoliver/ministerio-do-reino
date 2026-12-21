@@ -3,7 +3,7 @@
    sincroniza o estado inteiro (jsonb) na tabela app_state (uma linha por usuário, protegida por RLS). */
 'use strict';
 (function(){
-  let supa=null, _user=null, pushTimer=null;
+  let supa=null, _user=null;
 
   window.cloudEnabled = function(){
     return !!(window.SUPA_URL && window.SUPA_ANON && window.supabase && window.supabase.createClient);
@@ -25,9 +25,14 @@
     if(!supa) return null;
     try{ const { data } = await supa.auth.getSession(); return data.session || null; }catch(e){ return null; }
   };
+  // usuário da última entrada neste aparelho (lido sem internet, mesmo com a sessão vencida)
+  window.cloudStoredUser = function(){
+    try{ const t=JSON.parse(localStorage.getItem('sb-'+new URL(window.SUPA_URL).hostname.split('.')[0]+'-auth-token'));
+      return t && t.refresh_token && t.user && t.user.id ? t.user : null; }catch(e){ return null; }
+  };
   window.onCloudAuth = function(cb){
     if(!supa) return;
-    supa.auth.onAuthStateChange((event, session)=>{ _user = session ? session.user : null; cb(event, session); });
+    supa.auth.onAuthStateChange((event, session)=>{ if(session) _user=session.user; else if(event==='SIGNED_OUT') _user=null; cb(event, session); });
   };
 
   window.cloudSignUp = async function(email,pass){ if(!supa) return {error:{message:'cloud off'}}; return supa.auth.signUp({ email:email.trim(), password:pass }); };
@@ -44,17 +49,16 @@
       return { status:'ok', row:data };
     }catch(e){ return { status:'error', error:e }; }
   };
-  window.cloudPush = async function(state){
-    if(!supa || !_user) return;
-    try{
-      const payload = { user_id:_user.id, data:state, updated_at:new Date().toISOString() };
-      const { error } = await supa.from('app_state').upsert(payload, { onConflict:'user_id' });
-      if(error) console.warn('cloudPush', error);
-    }catch(e){ console.warn('cloudPush', e); }
-  };
-  window.schedulePush = function(state){
-    if(!supa || !_user) return;
-    clearTimeout(pushTimer);
-    pushTimer = setTimeout(()=>{ window.cloudPush(state); }, 1500);
+  // Grava só se ninguém gravou depois da última leitura (anterior = updated_at lido; null = ainda não existe linha)
+  window.cloudSave = async function(state, anterior){
+    if(!supa || !_user) return 'erro';
+    const agora=new Date().toISOString();
+    if(anterior===null){
+      const { error } = await supa.from('app_state').insert({ user_id:_user.id, data:state, updated_at:agora });
+      if(!error) return 'ok'; if(error.code==='23505') return 'conflito'; console.warn('cloudSave', error); return 'erro';
+    }
+    const { data, error } = await supa.from('app_state').update({ data:state, updated_at:agora }).eq('user_id',_user.id).eq('updated_at',anterior).select('user_id');
+    if(error){ console.warn('cloudSave', error); return 'erro'; }
+    return data && data.length ? 'ok' : 'conflito';
   };
 })();

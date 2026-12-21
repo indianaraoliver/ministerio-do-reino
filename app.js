@@ -243,8 +243,9 @@ function render(){
   const view = views[route] || viewTimer;
   const entering = route!==_lastRoute; _lastRoute=route;
   app().innerHTML = topbar() + `<div class="screen ${entering?'enter':''}">${view()}</div>`;
+  const nv=document.querySelector('.nav'), pl=nv&&nv.querySelector('.nav-pill'), navAntes=pl?{ x:pl.offsetLeft, w:pl.offsetWidth, s:nv.scrollLeft }:null;
   chromeEl().innerHTML = nav() + fabFor();   // barra e botão + no nível da página (ficam fixos de verdade)
-  const act=document.querySelector('.nav a.active'); if(act) try{ act.scrollIntoView({inline:'center',block:'nearest'}); }catch(e){}
+  navFx(navAntes);
   bindCommon();
   const bind = { timer:bindTimer, agenda:bindAgenda, rotina:bindRotina, metas:bindMetas, ano:bindAno, contatos:bindContatos, stats:()=>{} }[route];
   bind && bind();
@@ -263,10 +264,21 @@ function topbar(){
   const [t,s]=titles[route]||titles.timer;
   return `<div class="topbar"><span class="crown">👑</span><h1>${t}</h1><div class="sub">${s}</div></div>`;
 }
+// Botão colorido da seção atual: desliza da seção anterior até a nova
+function navFx(antes){
+  const n=document.querySelector('.nav'); if(!n) return; const p=n.querySelector('.nav-pill'), a=n.querySelector('a.active'); if(!a){ p.style.display='none'; return; }
+  const x=a.offsetLeft, w=a.offsetWidth, meio=x-(n.clientWidth-w)/2;
+  if(antes && antes.x!==x && !reduzMov()){
+    n.scrollLeft=antes.s; p.style.left=antes.x+'px'; p.style.width=antes.w+'px'; void p.offsetWidth;
+    p.classList.add('vai'); a.classList.add('chegou'); n.scrollTo({ left:meio, behavior:'smooth' });
+  } else n.scrollLeft = antes ? Math.max(antes.s,0) : meio;
+  p.style.left=x+'px'; p.style.width=w+'px';
+}
+window.addEventListener('resize',()=>navFx(null));
 function nav(){
   const items=[['timer','⏱️','Início'],['agenda','📅','Agenda'],['rotina','📋','Rotina'],['metas','🌟','Metas'],['ano','🎯','Ano'],['contatos','👥','Pessoas'],['stats','📊','Balanço']];
-  return `<div class="nav">${items.map(([r,i,l])=>
-    `<a data-go="${r}" class="${route===r?'active':''}"><span class="ico">${i}</span>${l}</a>`).join('')}</div>`;
+  return `<div class="nav"><span class="nav-pill"></span>${items.map(([r,i,l])=>
+    `<a data-go="${r}" class="${route===r?'active':''}" ${route===r?'aria-current="page"':''}><span class="ico">${i}</span>${l}</a>`).join('')}</div>`;
 }
 function fabFor(){
   if(route==='timer') return `<button class="fab" data-act="addManual" title="Adicionar horas">＋</button>`;
@@ -1855,10 +1867,12 @@ function sheetSettings(){
     <input type="file" id="s-importfile" accept="application/json,.json" style="display:none">
     ${(window.cloudEnabled && window.cloudEnabled() && window.cloudLoggedIn && window.cloudLoggedIn())?`
       <div class="divider"></div>
-      <div class="small muted" style="margin-bottom:8px">☁️ Conta: <b>${esc(window.cloudUserEmail())}</b> — dados sincronizados na nuvem.</div>
+      <div class="small muted" style="margin-bottom:8px">☁️ Conta: <b>${esc(window.cloudUserEmail())}</b> — ${temPendencia()?'há mudanças salvas no celular, aguardando internet para enviar.':'dados sincronizados na nuvem.'}</div>
       <button class="btn soft" id="s-logout">Sair da conta</button>`:''}
     <div class="small muted center" style="margin-top:14px">Feito com 💛 para a obra de Jeová</div>`);
-  { const lo=document.getElementById('s-logout'); if(lo) lo.onclick=()=>confirmSheet('Sair da conta? Seus dados ficam salvos na nuvem.','Sair',async()=>{ await window.cloudSignOut(); location.reload(); }); }
+  { const lo=document.getElementById('s-logout'); if(lo) lo.onclick=()=>confirmSheet('Sair da conta? Seus dados ficam salvos na nuvem.','Sair',async()=>{
+    toast('Conferindo se está tudo salvo…'); const ok=await comLimite(sincroniza(),8000).catch(()=>false); if(!ok || temPendencia()){ toast('Conecte à internet para sair sem perder nada 📶'); return; }
+    await window.cloudSignOut(); location.reload(); }); }
   document.getElementById('s-notif').onclick=async()=>{ await askNotif(); closeSheet(); toast(S.settings.notifOn?'Notificações ativadas 🔔':'Permissão não concedida'); };
   document.getElementById('s-report').onclick=()=>{ closeSheet(); previewReportSheet(); };
   document.getElementById('s-tema').onchange=(e)=>{ S.settings.tema=e.target.value; applyTheme(); };  // preview na hora
@@ -1970,6 +1984,7 @@ function traduzErroAuth(m){
   if(m.includes('email not confirmed')) return 'Confirme seu e-mail (veja a caixa de entrada) antes de entrar.';
   if(m.includes('rate limit')) return 'Muitas tentativas. Aguarde um pouquinho.';
   if(m.includes('password')) return 'Senha inválida (mínimo 6 caracteres).';
+  if(m.includes('fetch')||m.includes('network')) return 'Sem internet. Para entrar na conta é preciso estar conectado.';
   if(m.includes('cloud off')) return 'Nuvem ainda não configurada.';
   return 'Não foi possível. ('+m+')';
 }
@@ -2013,37 +2028,26 @@ function startApp(){
   applyTheme(); render();
   setTimeout(runDailyChecks, 1200);
 }
-async function syncOnStart(){
-  try{
-    const res = await window.cloudPull();
-    if(res.status==='ok' && res.row && res.row.data){
-      const cd=res.row.data;
-      const cloudUpd=(cd.meta&&cd.meta.updatedAt)||res.row.updated_at||'';
-      const localUpd=(S.meta&&S.meta.updatedAt)||'';
-      if(!localUpd || cloudUpd>=localUpd){ S=Object.assign(defaultState(), cd); save(true); }
-      else { window.cloudPush(S); }
-    } else if(res.status==='none'){
-      window.cloudPush(S);   // primeira vez nesta conta -> cria a linha na nuvem
-    }
-  }catch(e){ console.warn('syncOnStart', e); }
-}
 let _booted=false;
-function bootWith(session){
-  if(session && session.user){
-    window.setCloudUser(session.user);
-    if(!_booted){ _booted=true; syncOnStart().then(startApp).catch(startApp); }
-  } else {
-    _booted=false; window.setCloudUser(null); renderAuth();
-  }
+async function bootWith(user){
+  window.setCloudUser(user);
+  if(_booted) return; _booted=true;
+  abreLocal(user.id);
+  if(!(S.meta && S.meta.updatedAt)) await Promise.race([ sincroniza(), new Promise(r=>setTimeout(r,12000)) ]);   // aparelho novo: espera a nuvem
+  startApp(); _iniciado=true;
+  sincroniza();                                      // já aberto com os dados do aparelho: atualiza em segundo plano
 }
 (function bootstrap(){
   if(window.initCloud) window.initCloud();
-  if(window.cloudEnabled && window.cloudEnabled()){
-    window.onCloudAuth((event, session)=> bootWith(session));
-    window.cloudGetSession().then(s=> bootWith(s));
-  } else {
-    startApp();   // nuvem não configurada -> funciona local (offline)
-  }
+  if(!(window.cloudEnabled && window.cloudEnabled())){ startApp(); return; }   // nuvem não configurada -> funciona local
+  const salvo=window.cloudStoredUser(); if(salvo) bootWith(salvo);             // já entrou antes: abre na hora, mesmo sem internet
+  const trata=(event,session)=>{
+    if(session && session.user) bootWith(session.user);
+    else if(event==='SIGNED_OUT' || !window.cloudStoredUser()){ _booted=false; _iniciado=false; const r=document.getElementById('rede'); if(r) r.remove(); window.setCloudUser(null); renderAuth(); }
+    // sessão vencida e sem internet: continua com os dados do aparelho
+  };
+  window.onCloudAuth((event,session)=>setTimeout(()=>trata(event,session),0));   // fora do retorno do Supabase, para não travar o login
+  if(!salvo) window.cloudGetSession().then(s=>trata('',s));
 })();
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden){
