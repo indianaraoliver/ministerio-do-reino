@@ -525,6 +525,10 @@ function agendaDia(iso){
   const st = !plans.length ? '' : ses.length ? (feito>=plano?'all':'part') : (iso<todayISO()?'miss':'');
   return { plans, ses, st, falta:Math.max(0,plano-feito) };
 }
+// Programado que ainda falta fazer no período (desconta o que já foi feito em cada dia, para não contar duas vezes)
+function progRestante(ini,fim){
+  return [...new Set(S.planned.filter(p=>p.date>=ini && p.date<=fim).map(p=>p.date))].reduce((s,d)=>s+agendaDia(d).falta,0);
+}
 function viewAgenda(){
   const y=calRef.getFullYear(), mth=calRef.getMonth();
   const first=new Date(y,mth,1), startDow=first.getDay();
@@ -785,8 +789,7 @@ function chartAno(){
 // Previsão do ano considerando o que já foi feito + o que está programado na Agenda (de hoje até 31/ago)
 function previsaoAgendaAno(a){
   const tISO=todayISO();
-  const prog=S.planned.filter(p=>p.date>=tISO && p.date<=a.endISO);
-  const progMin=prog.reduce((s,p)=>s+(p.plannedMin||0),0);
+  const progMin=progRestante(tISO,a.endISO);
   const metaMin=metaAno()*60, totMin=a.totalMin+progMin, faltaMin=Math.max(0,metaMin-totMin);
   const pFeito=Math.min(100,a.totalMin/metaMin*100), pProg=Math.min(100-pFeito,progMin/metaMin*100);
   const ok=totMin>=metaMin;
@@ -795,7 +798,7 @@ function previsaoAgendaAno(a){
   for(let d=new Date(hoje.getFullYear(),hoje.getMonth(),1); d<=end; d=new Date(d.getFullYear(),d.getMonth()+1,1)){
     const y=d.getFullYear(), m=d.getMonth(), ini=`${y}-${pad(m+1)}-01`, fim=`${y}-${pad(m+1)}-${pad(new Date(y,m+1,0).getDate())}`;
     const feito=minutesInRange(ini,fim)+historicInRange(ini,fim)+abonoInRange(ini,fim);
-    const pr=S.planned.filter(p=>p.date>=(ini>tISO?ini:tISO) && p.date<=fim).reduce((s,p)=>s+(p.plannedMin||0),0);
+    const pr=progRestante(ini>tISO?ini:tISO, fim);
     meses.push({nome:MESES[m], feito, pr, tot:feito+pr});
   }
   const mm=metaMes()*60;
