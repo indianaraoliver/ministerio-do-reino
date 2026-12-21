@@ -183,13 +183,31 @@ function runPop(){
   const r=alvo.getBoundingClientRect(); confettiAt(r.left+r.width/2, r.top+r.height/2, 16);
 }
 // Preenche os gráficos só quando eles aparecem na tela (ao deslizar): .fx-wait = esperando, .fx-go = animando
-let _fxObs=null;
+let _fxObs=null, _riseObs=null, _reFx=false;      // _reFx: repete só os gráficos (troca de mês/visão), sem subir os cartões de novo
+// Número contando do zero até o valor; no fim volta o texto original, exato
+function countUp(el){
+  const fim=+el.dataset.cnt||0, txt=el.textContent, dec=el.dataset.fmt==='dec', t0=performance.now(); if(!fim) return;
+  const f=v=> el.dataset.fmt==='h' ? fmtH(Math.round(v)) : dec ? v.toFixed(1).replace('.',',') : String(Math.round(v));
+  el.textContent=f(0);
+  const iv=setInterval(()=>{ const p=Math.min(1,(performance.now()-t0)/1300); el.textContent = p>=1 ? txt : f(fim*(1-Math.pow(1-p,3))); if(p>=1) clearInterval(iv); },30);
+}
+// Cartões sobem de leve quando aparecem na tela
+function riseFx(entering){
+  if(_riseObs){ _riseObs.disconnect(); _riseObs=null; }
+  if(!entering || reduzMov() || !('IntersectionObserver' in window)) return;
+  const els=[...document.querySelectorAll('.screen>*')]; let viu=false;
+  const obs=_riseObs=new IntersectionObserver(es=>{ viu=true; let n=0; es.forEach(e=>{ if(!e.isIntersecting) return; const el=e.target; obs.unobserve(el);
+    el.style.animationDelay=Math.min(n++,6)*.07+'s'; el.classList.replace('rise-wait','rise-go');
+    el.addEventListener('animationend',ev=>{ if(ev.target===el && ev.animationName==='rise'){ el.classList.remove('rise-go'); el.style.animationDelay=''; } }); }); }, { rootMargin:'0px 0px -60px 0px' });
+  els.forEach(el=>{ el.classList.add('rise-wait'); obs.observe(el); });
+  setTimeout(()=>{ if(!viu) els.forEach(el=>el.classList.remove('rise-wait')); },2500);   // segurança: nunca deixar a tela escondida
+}
 function scrollFx(entering){
   if(_fxObs){ _fxObs.disconnect(); _fxObs=null; }
   if(!entering || reduzMov() || !('IntersectionObserver' in window)) return;
   const els=document.querySelectorAll('.fxv'); if(!els.length) return;
   _fxObs=new IntersectionObserver(es=>es.forEach(e=>{ if(!e.isIntersecting) return;
-    e.target.classList.replace('fx-wait','fx-go'); _fxObs && _fxObs.unobserve(e.target); }), { threshold:.35, rootMargin:'0px 0px -90px 0px' });   // -90px: barra de baixo
+    e.target.classList.replace('fx-wait','fx-go'); if(e.target.dataset.cnt) countUp(e.target); _fxObs && _fxObs.unobserve(e.target); }), { threshold:.35, rootMargin:'0px 0px -90px 0px' });   // -90px: barra de baixo
   els.forEach(el=>{ el.classList.add('fx-wait'); _fxObs.observe(el); });
 }
 function runEnterFx(){
@@ -230,7 +248,7 @@ function render(){
   bindCommon();
   const bind = { timer:bindTimer, agenda:bindAgenda, rotina:bindRotina, metas:bindMetas, ano:bindAno, contatos:bindContatos, stats:()=>{} }[route];
   bind && bind();
-  scrollFx(entering); if(entering) runEnterFx(); runPop(); checkCelebrations();
+  riseFx(entering); scrollFx(entering||_reFx); _reFx=false; if(entering) runEnterFx(); runPop(); checkCelebrations();
   checkBanners();
 }
 
@@ -336,7 +354,7 @@ function hojeResumo(iso){
   const ses=S.sessions.filter(s=>s.date===iso), plans=S.planned.filter(p=>p.date===iso);
   const feito=ses.reduce((a,s)=>a+(s.minutes||0),0), plano=plans.reduce((a,p)=>a+(p.plannedMin||0),0);
   if(!ses.length && !plano) return '';
-  if(!plano) return `<div class="card hoje-sum"><div class="row between"><div><div class="small muted">Total de hoje</div><div class="hoje-big">${fmtH(feito)}</div></div>
+  if(!plano) return `<div class="card hoje-sum"><div class="row between"><div><div class="small muted">Total de hoje</div><div class="hoje-big"><span class="fxv" data-cnt="${feito}" data-fmt="h">${fmtH(feito)}</span></div></div>
     <div class="small muted" style="text-align:right;max-width:55%">Nada planejado para hoje na Agenda</div></div></div>`;
   const pct=Math.min(100,Math.round(feito/plano*100)), falta=Math.max(0,plano-feito), ok=feito>=plano;
   const mods=[...new Set(plans.map(p=>p.mod).concat(ses.map(s=>s.mod)))];
@@ -352,7 +370,7 @@ function hojeResumo(iso){
     ? `Falta fazer ${pendentes.map(id=>`<b>${modById(id).nome}</b>`).join(', ')} — complete com ${pendentes.length>1?'elas':'ela'}.`
     : `Complete com <b>${ic(mc)} ${mc.nome}</b>.`;
   return `<div class="card hoje-sum">
-    <div class="row between"><div><div class="small muted">Feito hoje × planejado</div><div class="hoje-big">${fmtH(feito)} <span class="muted" style="font-size:16px;font-weight:600">de ${fmtH(plano)}</span></div></div>
+    <div class="row between"><div><div class="small muted">Feito hoje × planejado</div><div class="hoje-big"><span class="fxv" data-cnt="${feito}" data-fmt="h">${fmtH(feito)}</span> <span class="muted" style="font-size:16px;font-weight:600">de ${fmtH(plano)}</span></div></div>
       <span class="pill">${pct}%</span></div>
     <div class="progress" style="margin-top:10px"><span style="width:${pct}%"></span></div>
     <div class="hoje-msg ${ok?'ok':''}">${ok?`🎉 Você alcançou as horas planejadas para hoje!${feito>plano?` (+${fmtH(feito-plano)} além do plano)`:''}`:`⏳ Faltam <b>${fmtH(falta)}</b> para completar as horas de hoje. ${sugestao}`}</div>
@@ -554,7 +572,7 @@ function viewAgenda(){
     const {ses,plans,st,falta}=agendaDia(iso);
     if(iso<tISO) perdidoMin+=falta; else progMin+=falta;
     const dots=[...new Set([...ses.map(s=>s.mod),...plans.map(p=>p.mod)])].slice(0,3);
-    return `<div class="cal-cell ${ses.length||plans.length?'has':''} ${iso===tISO?'today':''} ${st}" data-day="${iso}">
+    return `<div class="cal-cell ${ses.length||plans.length?'has':''} ${iso===tISO?'today':''} ${st}" style="--i:${d}" data-day="${iso}">
       ${d}
       <div class="cal-dots">${dots.map(m=>`<i style="background:${modById(m).cor}"></i>`).join('')}</div>
     </div>`;
@@ -576,14 +594,14 @@ function viewAgenda(){
       <b>${MESES_LONG[mth]} ${y}</b>
       <button class="btn soft sm" data-cal="1">›</button>
     </div>
-    <div class="cal-grid">${DOW.map(d=>`<div class="cal-dow">${d}</div>`).join('')}${grid}</div>
+    <div class="cal-grid fxv">${DOW.map(d=>`<div class="cal-dow">${d}</div>`).join('')}${grid}</div>
     <div class="row small muted" style="gap:14px;margin-top:12px;justify-content:center"><span><i class="lg all"></i> fiz tudo</span><span><i class="lg part"></i> fiz uma parte</span><span><i class="lg miss"></i> não fiz</span></div>
     <div class="small muted center" style="margin-top:8px">Toque num dia para programar ou registrar</div>
   </div>
 
   <div class="card">
     <div class="row between"><b>${MESES_LONG[mth]}: previsão da meta</b><span class="pill">${projPct.toFixed(0)}%</span></div>
-    <div class="progress" style="margin-top:10px;display:flex">
+    <div class="progress seq fxv" style="margin-top:10px;display:flex">
       <span style="width:${pFeito}%;background:var(--grad-gold);border-radius:0"></span>
       <span style="width:${pProg}%;background:var(--lav);border-radius:0"></span>
       <span style="width:${pPerd}%;background:var(--miss);border-radius:0"></span>
@@ -613,7 +631,7 @@ function viewAgenda(){
   `;
 }
 function bindAgenda(){
-  document.querySelectorAll('[data-cal]').forEach(b=>b.onclick=()=>{ calRef.setMonth(calRef.getMonth()+ +b.dataset.cal); render(); });
+  document.querySelectorAll('[data-cal]').forEach(b=>b.onclick=()=>{ calRef.setMonth(calRef.getMonth()+ +b.dataset.cal); _reFx=true; render(); });
   document.querySelectorAll('[data-day]').forEach(el=>el.onclick=()=>sheetDay(el.dataset.day));
 }
 function sheetDay(iso){
@@ -743,19 +761,20 @@ function viewAno(){
   ${previsaoAgendaAno(a)}
 
   <div class="grid2">
-    <div class="card center"><div class="small muted">Faltam</div><div class="big-num">${a.restanteMeta.toFixed(0)}</div><div class="small muted">horas</div></div>
-    <div class="card center"><div class="small muted">Dias restantes</div><div class="big-num">${a.diasRestantes}</div><div class="small muted">até 31/ago</div></div>
+    <div class="card center"><div class="small muted">Faltam</div><div class="big-num fxv" data-cnt="${a.restanteMeta}">${a.restanteMeta.toFixed(0)}</div><div class="small muted">horas</div></div>
+    <div class="card center"><div class="small muted">Dias restantes</div><div class="big-num fxv" data-cnt="${a.diasRestantes}">${a.diasRestantes}</div><div class="small muted">até 31/ago</div></div>
   </div>
   <div class="grid2">
-    <div class="card center"><div class="small muted">Seu ritmo</div><div class="big-num" style="font-size:26px">${a.ritmoDia.toFixed(1).replace('.',',')}</div><div class="small muted">h/dia</div></div>
-    <div class="card center"><div class="small muted">Ritmo p/ meta</div><div class="big-num" style="font-size:26px">${a.ritmoNecessario.toFixed(1).replace('.',',')}</div><div class="small muted">h/dia</div></div>
+    <div class="card center"><div class="small muted">Seu ritmo</div><div class="big-num fxv" data-cnt="${a.ritmoDia}" data-fmt="dec" style="font-size:26px">${a.ritmoDia.toFixed(1).replace('.',',')}</div><div class="small muted">h/dia</div></div>
+    <div class="card center"><div class="small muted">Ritmo p/ meta</div><div class="big-num fxv" data-cnt="${a.ritmoNecessario}" data-fmt="dec" style="font-size:26px">${a.ritmoNecessario.toFixed(1).replace('.',',')}</div><div class="small muted">h/dia</div></div>
   </div>
 
   <div class="section-title">Este mês — ${m.mesNome}</div>
   <div class="card">
     <div class="row between"><b>${fmtHnum(m.totalMin)} de ${metaMes()} h</b><span class="pill">${m.pct.toFixed(0)}%</span></div>
-    <div class="progress" style="margin-top:10px"><span style="width:${m.pct}%"></span></div>
+    <div class="progress" style="margin-top:10px"><span style="width:${m.pct}%;background:${corMes(m.totalMin,currentMonthKey())}"></span></div>
     <div class="small muted" style="margin-top:8px">${m.restante>0?`Faltam ${m.restante.toFixed(1).replace('.',',')}h em ${m.diasRest} dia(s).`:'Meta do mês alcançada! 🌟'}</div>
+    ${ritmoMesHTML(m.totalMin)}
   </div>
 
   <div class="section-title">Mês a mês <span class="muted small" style="font-weight:500;margin-left:auto">toque p/ lançar horas</span></div>
@@ -763,16 +782,33 @@ function viewAno(){
 
   <div class="section-title">Evolução do ano 📈</div>
   <div class="card">${chartAno()}
-    <div class="mes-leg small muted"><span><i class="lg" style="background:var(--mes-mais)"></i> passou das ${metaMes()}h</span><span><i class="lg" style="background:var(--mes-ok)"></i> fez ${metaMes()}h</span><span><i class="lg" style="background:var(--mes-nao)"></i> não fez</span><span><i class="lg" style="background:var(--mes-and)"></i> mês em andamento</span></div>
-    <div class="small muted center" style="margin-top:6px">Linha pontilhada = meta de ${metaMes()}h por mês</div>
+    <div class="mes-leg small muted"><span><i class="lg" style="background:var(--mes-mais)"></i> passou das ${metaMes()}h</span><span><i class="lg" style="background:var(--mes-ok)"></i> fez ${metaMes()}h</span><span><i class="lg" style="background:var(--mes-nao)"></i> não fez</span></div>
+    <div class="small muted center" style="margin-top:6px">No mês atual, a cor é a previsão pelo seu ritmo: ${fmtHnum(metaMes()*15)}h por semana.<br>Linha pontilhada = meta de ${metaMes()}h por mês</div>
   </div>
   `;
 }
-// Cor do mês pela meta: azul passou · verde cumpriu · vermelho o mês fechou sem cumprir · amarelo mês em andamento
+// Previsão do mês atual pelo ritmo: a meta dividida em 4 semanas (1–7, 8–14, 15–21, 22–fim; 50h = 12,5h por semana)
+// 'nao' = abaixo do que as semanas já fechadas pediam · 'ok' = no ritmo · 'mais' = já passou da parte desta semana
+function ritmoMes(min, hoje=new Date()){
+  const dia=hoje.getDate(), dim=new Date(hoje.getFullYear(),hoje.getMonth()+1,0).getDate();
+  const sem=Math.min(4,Math.ceil(dia/7)), porSem=metaMes()*60/4, ideal=porSem*sem;
+  const minimo=porSem*(sem-1) + (sem===4 ? porSem*(dia-22)/(dim-21) : 0);   // na última semana cobra dia a dia, senão só avisaria quando o mês acabasse
+  const st = Math.round(min/6)>Math.round(ideal/6) ? 'mais' : min>=minimo ? 'ok' : 'nao';
+  return { sem, porSem, ideal, minimo, st, ate: sem===4?dim:sem*7 };
+}
+function ritmoMesHTML(min){
+  const r=ritmoMes(min), txt={
+    nao:`<b>Abaixo do ritmo:</b> assim você não fecha as ${metaMes()}h. Já era para ter <b>${fmtHnum(r.minimo)}h</b> e você tem <b>${fmtHnum(min)}h</b>.`,
+    ok:`<b>No ritmo para fechar as ${metaMes()}h.</b> Até dia ${r.ate}, o ideal é chegar a <b>${fmtHnum(r.ideal)}h</b>.`,
+    mais:`<b>Acima do ritmo:</b> você vai passar das ${metaMes()}h.` }[r.st];
+  return `<div class="ritmo ${r.st}"><span>Semana ${r.sem} de 4 · ${txt}</span></div>`;
+}
+// Cor do mês pela meta: azul passou · verde cumpriu · vermelho não cumpriu. No mês atual, vale a previsão pelo ritmo.
 function corMes(min,key){
-  const meta=metaMes()*60;
+  const meta=metaMes()*60, atual=currentMonthKey();
+  if(key===atual) return `var(--mes-${ritmoMes(min).st})`;
   if(min>=meta) return Math.round(min/6)>metaMes()*10 ? 'var(--mes-mais)' : 'var(--mes-ok)';   // compara como aparece na tela (0,1h)
-  return key<currentMonthKey() ? 'var(--mes-nao)' : 'var(--mes-and)';
+  return key<atual ? 'var(--mes-nao)' : 'var(--lav)';
 }
 function chartAno(){
   const {start}=serviceYearBounds();
@@ -1055,17 +1091,18 @@ function habitResumo(){
     ${habListas(hs)}</div>`;
 }
 // nomes: o que já faz parte da rotina × o que ainda precisa melhorar
-function habListas(hs){
+function habListas(hs,bolinhas){      // bolinhas: mostra as 7 seguidas acendendo (na meta)
   const nome=x=>`${x.t.emo} ${esc(x.t.nome)}`;
   const ok=hs.filter(x=>x.h.st==='habito'), risco=hs.filter(x=>x.h.st==='risco');
   const melhorar=hs.filter(x=>!['habito','risco'].includes(x.h.st)).sort((a,b)=>b.h.run-a.h.run);
-  const li=(x,extra)=>`<li><span>${nome(x)}</span><em>${extra}</em></li>`;
+  const pts=x=>bolinhas?`<div class="hab-dots fxv">${Array.from({length:HAB_META},(_,i)=>`<i class="${i<x.h.run?'on':''}" style="--i:${i}"></i>`).join('')}</div>`:'';
+  const li=(x,extra,p)=>`<li><span>${nome(x)}</span><em>${extra}</em>${p||''}</li>`;
   return `<div class="hab-lists">
     <div class="hab-col ok"><div class="hab-h">✅ Já faz parte da sua rotina</div>
       ${ok.length||risco.length? `<ul>${ok.map(x=>li(x,`${x.h.run} ${x.h.run===1?x.h.un:x.h.uns}`)).join('')}${risco.map(x=>li(x,'⚠️ em risco')).join('')}</ul>`
         : `<div class="small muted">Nenhuma ainda — a primeira a chegar em 7 seguidas aparece aqui. 🌱</div>`}</div>
     <div class="hab-col imp"><div class="hab-h">💪 Ainda precisa melhorar</div>
-      ${melhorar.length? `<ul>${melhorar.map(x=>li(x, x.h.st==='perdeu'?`recomeçar · ${x.h.run}/${HAB_META}`:`${x.h.run}/${HAB_META}`)).join('')}</ul>`
+      ${melhorar.length? `<ul>${melhorar.map(x=>li(x, x.h.st==='perdeu'?`recomeçar · ${x.h.run}/${HAB_META}`:`${x.h.run}/${HAB_META}`, pts(x))).join('')}</ul>`
         : `<div class="small muted">Tudo já faz parte da sua rotina! 🎉</div>`}</div>
   </div>`;
 }
@@ -1234,7 +1271,7 @@ function rotinaMes(){
   for(let d=1; d<=dim; d++){
     const iso=`${y}-${pad(m+1)}-${pad(d)}`, ev=rEventsOn(iso), st=rDiaStatus(ev,iso,inicio);
     const dots=ev.slice(0,4).map(t=>`<i style="background:${t.cor};${rDone(t,iso)?'':'opacity:.35'}"></i>`).join('');
-    cells.push(`<div class="cal-cell rc ${ev.length?'has':''} ${iso===tISO?'today':''} ${iso===rotSel?'sel':''} ${st}" data-rsel="${iso}">
+    cells.push(`<div class="cal-cell rc ${ev.length?'has':''} ${iso===tISO?'today':''} ${iso===rotSel?'sel':''} ${st}" style="--i:${d}" data-rsel="${iso}">
       <span>${d}</span><div class="cal-dots">${dots}</div>${ev.length>4?`<small>+${ev.length-4}</small>`:''}</div>`);
   }
   const sel=parseISO(rotSel), evS=rEventsOn(rotSel);
@@ -1250,7 +1287,7 @@ function rotinaMes(){
       <button class="btn soft sm" data-rnav="1">›</button>
     </div>
     ${rFilterChips()}
-    <div class="cal-grid" style="margin-top:10px">${['S','T','Q','Q','S','S','D'].map(x=>`<div class="cal-dow">${x}</div>`).join('')}${cells.join('')}</div>
+    <div class="cal-grid fxv" style="margin-top:10px">${['S','T','Q','Q','S','S','D'].map(x=>`<div class="cal-dow">${x}</div>`).join('')}${cells.join('')}</div>
     <div class="row small muted" style="gap:14px;margin-top:10px;justify-content:center"><span><i class="lg all"></i> tudo feito</span><span><i class="lg part"></i> em parte</span><span><i class="lg miss"></i> não feito</span></div>
   </div>
   <div class="section-title">${selTitle}</div>
@@ -1260,12 +1297,12 @@ function rotinaMes(){
 }
 
 function bindRotina(){
-  document.querySelectorAll('[data-rview]').forEach(b=>b.onclick=()=>{ S.settings.rotView=b.dataset.rview; rotRef=new Date(); rotSel=null; save(); render(); });
+  document.querySelectorAll('[data-rview]').forEach(b=>b.onclick=()=>{ S.settings.rotView=b.dataset.rview; rotRef=new Date(); rotSel=null; save(); _reFx=true; render(); });
   document.querySelectorAll('[data-rcat]').forEach(b=>b.onclick=()=>{ rotCat=b.dataset.rcat; render(); });
   document.querySelectorAll('[data-rnav]').forEach(b=>b.onclick=()=>{ const n=+b.dataset.rnav;
     if((S.settings.rotView||'lista')==='mes') rotRef=new Date(rotRef.getFullYear(),rotRef.getMonth()+n,1);
     else { const x=new Date(rotRef); x.setDate(x.getDate()+7*n); rotRef=x; }
-    rotSel=null; render(); });
+    rotSel=null; _reFx=true; render(); });
   document.querySelectorAll('[data-rhoje]').forEach(b=>b.onclick=()=>{ rotRef=new Date(); render(); });
   document.querySelectorAll('[data-rsel]').forEach(b=>b.onclick=()=>{ rotSel=b.dataset.rsel; render(); });
   document.querySelectorAll('[data-rcal]').forEach(b=>b.onclick=()=>{ const [id,iso]=b.dataset.rcal.split('|'); const t=S.routine.tasks.find(x=>x.id===id); if(!t) return;
@@ -1381,7 +1418,7 @@ function metaRotinaHTML(){
     : ['ok','<span>✅ <b>Dentro da meta!</b> Sua rotina está inabalável</span>'];
   return `<div><div class="row between small"><span class="muted">${n} de ${hs.length} já fazem parte da rotina</span><b>${pct}%</b></div>
     <div class="progress" style="height:10px;margin-top:6px"><span style="width:${pct}%"></span></div></div>
-    <div class="hab ${st[0]}">${st[1]}</div>${habListas(hs)}`;
+    <div class="hab ${st[0]}">${st[1]}</div>${habListas(hs,true)}`;
 }
 function goalsOf(ano){ ensureGoals(); return S.goals.items.filter(g=>g.ano===ano); }
 function anoMetasPadrao(){ const t=new Date(), y=t.getFullYear(); return (t.getMonth()===11 && goalsOf(y+1).length) || !goalsOf(y).length && goalsOf(y+1).length ? y+1 : y; }

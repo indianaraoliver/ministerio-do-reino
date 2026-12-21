@@ -16,7 +16,7 @@
   --warn:#e6a23c;
   --danger:#e2718e;
   --miss:#f9cdcd;
-  --mes-ok:#4caf82; --mes-mais:#3f8fdc; --mes-nao:#e25f5f; --mes-and:#e6b03c;   /* meta do mês */
+  --mes-ok:#4caf82; --mes-mais:#3f8fdc; --mes-nao:#e25f5f;   /* meta do mês */
   --shadow:0 8px 24px rgba(150,90,140,.12);
   --shadow-sm:0 3px 10px rgba(150,90,140,.10);
   --r:22px;
@@ -367,6 +367,23 @@ div.field>.flabel{font-size:13px;font-weight:600;color:var(--muted);margin-botto
 .fx-go .ev-l{animation:growX .8s ease-out both}
 .fx-go .ev-b{animation:evUp .9s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(.35s + var(--i)*.13s)}
 .fx-go .ev-n{animation:evFade .4s ease-out both;animation-delay:calc(1s + var(--i)*.13s)}
+.fx-wait[data-cnt]{opacity:0}
+.screen .fx-wait.seq>span{animation:none;transform:scaleX(0)}
+.screen .fx-go.seq>span{transform-origin:left center;animation:growX .6s ease-out both}
+.screen .fx-go.seq>span:nth-child(2){animation-delay:.55s}.screen .fx-go.seq>span:nth-child(3){animation-delay:1.1s}
+.fx-wait .cal-cell:is(.all,.part,.miss){background:#fff}
+@keyframes dayOn{0%{background:#fff;transform:scale(.8)}60%{transform:scale(1.1)}100%{transform:scale(1)}}
+.fx-go .cal-cell:is(.all,.part,.miss){animation:dayOn .45s ease-out both;animation-delay:calc(var(--i)*.045s)}
+.hab-col li:has(.hab-dots){flex-wrap:wrap}
+.hab-col li .hab-dots{flex:0 0 100%;color:var(--lav-deep);gap:5px;margin:0 0 2px}
+.fx-wait.hab-dots i.on{transform:scale(0)}
+@keyframes dotOn{0%{transform:scale(0)}65%{transform:scale(1.4)}100%{transform:scale(1)}}
+.fx-go.hab-dots i.on{animation:dotOn .4s ease-out both;animation-delay:calc(.15s + var(--i)*.15s)}
+.screen.enter .hoje-sum .progress>span{animation-duration:1.3s}
+@keyframes rise{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}
+.rise-wait{opacity:0}.rise-go{animation:rise .55s cubic-bezier(.2,.8,.2,1) both}
+.ritmo{margin-top:10px;font-size:13px;line-height:1.4;padding:9px 11px;border-radius:12px}
+.ritmo.ok{background:#e6f6ee;color:#1d7a54}.ritmo.mais{background:#e5f0fb;color:#24639f}.ritmo.nao{background:#fdeaea;color:#b03a3a}
 .mes-leg{display:flex;flex-wrap:wrap;gap:6px 14px;justify-content:center;margin-top:8px}
 @media (prefers-reduced-motion: reduce){
   .pop,.sheet,.screen.enter .barline .fill,.screen.enter .progress>span,.screen.enter .pv-track i,.screen.enter .donut .arc,.topbar .crown.wiggle,.toast.celebrate{animation:none!important}
