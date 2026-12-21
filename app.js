@@ -1334,8 +1334,7 @@ const METAS_2027 = [
   { area:'mental',     emo:'🗣️', titulo:'Saber me posicionar e falar o que eu sinto' },
   { area:'mental',     emo:'🌱', titulo:'Desenvolver como ser humano' },
   { area:'mental',     emo:'💗', titulo:'Fazer terapia' },
-  { area:'mental',     emo:'⏰', titulo:'Ter uma rotina inabalável' },
-  { area:'espiritual', emo:'🙏', titulo:'Ter uma fé inquestionável' },
+  { area:'mental',     emo:'⏰', titulo:'Ter uma rotina inabalável', link:'rotina' },
   { area:'espiritual', emo:'🕊️', titulo:'Conquistar a pureza e uma consciência limpa' },
   { area:'espiritual', emo:'🍇', titulo:'Estudar as qualidades do fruto do espírito', tags:['Amor','Paciência','Tolerância','Empatia'] },
   { area:'espiritual', emo:'⏱️', titulo:'Cumprir minhas horas de pioneiro no ano de serviço', link:'horas' },
@@ -1343,7 +1342,30 @@ const METAS_2027 = [
 ];
 function ensureGoals(){
   if(!S.goals || !Array.isArray(S.goals.items)) S.goals={ items:[], seeded:false };
-  if(!S.goals.seeded){ S.goals.items=METAS_2027.map(g=>Object.assign({ id:uid(), ano:2027 }, g)); S.goals.seeded=true; save(); }
+  if(!S.goals.seeded){ S.goals.items=METAS_2027.map(g=>Object.assign({ id:uid(), ano:2027 }, g)); S.goals.seeded=true; S.goals.rotLink=true; save(); }
+  if(!S.goals.rotLink){                              // uma vez só: "fé inquestionável" dá lugar a "rotina inabalável", ligada à Rotina
+    const eh=(g,t)=>(g.titulo||'').trim().toLowerCase()===t;
+    S.goals.items.filter(g=>eh(g,'ter uma fé inquestionável')).forEach(f=>{
+      const r=S.goals.items.find(g=>g.ano===f.ano && eh(g,'ter uma rotina inabalável'));
+      if(r){ if(f.nota && !r.nota) r.nota=f.nota; if(f.tags && !r.tags) r.tags=f.tags; S.goals.items=S.goals.items.filter(g=>g!==f); }   // já existe: não repete
+      else { f.titulo='Ter uma rotina inabalável'; f.emo='⏰'; } });
+    S.goals.items.forEach(g=>{ if(eh(g,'ter uma rotina inabalável')) g.link='rotina'; });
+    S.goals.rotLink=true; save();
+  }
+}
+// Progresso da meta "rotina inabalável": cada atividade vale até 7 seguidas; dentro da meta = todas já fazem parte da rotina
+function metaRotinaHTML(){
+  ensureRoutine();
+  const hs=S.routine.tasks.map(t=>({t,h:habitStatus(t)})).filter(x=>x.h);
+  if(!hs.length) return `<div class="small muted" style="margin-top:8px">Adicione atividades na aba Rotina para acompanhar aqui.</div>`;
+  const fixa=x=>x.h.st==='habito'||x.h.st==='risco', n=hs.filter(fixa).length, risco=hs.filter(x=>x.h.st==='risco').length, falta=hs.length-n;
+  const pct=Math.floor(hs.reduce((a,x)=>a+(fixa(x)?1:Math.min(x.h.run,HAB_META)/HAB_META),0)/hs.length*100);
+  const st = falta ? ['lost',`<span>🔸 <b>Fora da meta por enquanto</b> · ${falta===1?'falta 1 atividade':`faltam ${falta} atividades`}</span>`]
+    : risco ? ['risk',`<span>⚠️ <b>Dentro da meta, mas em risco</b> · ${risco===1?'1 atividade':risco+' atividades'} sem fazer</span>`]
+    : ['ok','<span>✅ <b>Dentro da meta!</b> Sua rotina está inabalável</span>'];
+  return `<div><div class="row between small"><span class="muted">${n} de ${hs.length} já fazem parte da rotina</span><b>${pct}%</b></div>
+    <div class="progress" style="height:10px;margin-top:6px"><span style="width:${pct}%"></span></div></div>
+    <div class="hab ${st[0]}">${st[1]}</div>${habListas(hs)}`;
 }
 function goalsOf(ano){ ensureGoals(); return S.goals.items.filter(g=>g.ano===ano); }
 function anoMetasPadrao(){ const t=new Date(), y=t.getFullYear(); return (t.getMonth()===11 && goalsOf(y+1).length) || !goalsOf(y).length && goalsOf(y+1).length ? y+1 : y; }
@@ -1352,13 +1374,14 @@ function goalCard(g){
   let extra='';
   if(g.link==='horas'){ const ano=anoStats(); extra=`<div style="margin-top:10px"><div class="row between small"><span class="muted">Ano de serviço ${ano.label}</span><b>${fmtHnum(ano.totalMin)} / ${metaAno()} h</b></div>
     <div class="progress" style="height:10px;margin-top:6px"><span style="width:${ano.pct}%"></span></div></div>`; }
-  return `<div class="goal" style="border-left-color:${a.cor}">
+  const largo = g.link==='rotina' ? `<div class="goal-full">${metaRotinaHTML()}</div>` : '';   // ocupa a largura toda do cartão
+  return `<div class="goal" style="${largo?'flex-wrap:wrap;':''}border-left-color:${a.cor}">
     <div class="goal-emo" style="background:${a.bg}">${g.emo||a.emo}</div>
     <div style="flex:1;min-width:0"><b>${esc(g.titulo)}</b>
       ${g.nota?`<div class="small muted" style="margin-top:2px">${esc(g.nota)}</div>`:''}
       ${(g.tags&&g.tags.length)?`<div class="goal-tags">${g.tags.map(x=>`<span style="background:${a.bg};color:${a.cor}">${esc(x)}</span>`).join('')}</div>`:''}
       ${extra}</div>
-    <button class="btn soft sm" data-gedit="${g.id}" style="width:auto;padding:6px 9px;align-self:flex-start">✏️</button></div>`;
+    <button class="btn soft sm" data-gedit="${g.id}" style="width:auto;padding:6px 9px;align-self:flex-start">✏️</button>${largo}</div>`;
 }
 function viewMetas(){
   ensureGoals();
