@@ -262,8 +262,10 @@ function topbar(){
   const [t,s]=titles[route]||titles.timer;
   return `<div class="topbar"><span class="crown">👑</span><h1>${t}</h1><div class="sub">${s}</div></div>`;
 }
+// alvo sem dardo: o emoji 🎯 é desenhado fora do centro
+const ICO_ALVO='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#e2434f"/><circle cx="12" cy="12" r="8" fill="#fff"/><circle cx="12" cy="12" r="5.2" fill="#e2434f"/><circle cx="12" cy="12" r="2.2" fill="#fff"/></svg>';
 function nav(){
-  const items=[['timer','⏱️','Início'],['agenda','📅','Agenda'],['rotina','📋','Rotina'],['metas','🌟','Metas'],['ano','🎯','Ano'],['contatos','👥','Pessoas'],['casa','🏠','Casa']];
+  const items=[['timer','⏱️','Início'],['agenda','📅','Agenda'],['rotina','📋','Rotina'],['metas','🌟','Metas'],['ano',ICO_ALVO,'Ano'],['contatos','👥','Pessoas'],['casa','🏠','Casa']];
   return `<div class="nav">${items.map(([r,i,l])=>
     `<a data-go="${r}" class="${route===r?'active':''}" ${route===r?'aria-current="page"':''}><span class="ico">${i}</span>${l}</a>`).join('')}</div>`;
 }

@@ -200,7 +200,8 @@ textarea{resize:vertical;min-height:70px}
   text-align:center;color:var(--muted);text-decoration:none;font-size:10.5px;font-weight:600;
   display:flex;flex-direction:column;align-items:center;gap:4px;padding:7px 0;
 }
-.nav a .ico{font-size:21px;line-height:1}
+.nav a .ico{font-size:21px;line-height:1;height:21px;display:flex;align-items:center;justify-content:center}
+.nav a .ico svg{width:21px;height:21px;display:block}
 /* seção atual: vira um botão colorido (sem movimento) */
 .nav a.active{color:#fff;font-weight:800;background:linear-gradient(135deg,var(--rose-deep),var(--lav-deep));box-shadow:0 4px 12px rgba(120,70,140,.28)}
 .nav a.active .ico{transform:scale(1.12)}
