@@ -517,6 +517,14 @@ function bindModSelect(){
    TELA 2 — AGENDA / CALENDÁRIO
    ================================================================ */
 let calRef = new Date();
+// Programado × feito num dia (vale o total do dia, como no Início)
+// st: 'all' cumpriu · 'part' fez uma parte · 'miss' o dia passou e não fez nada · '' sem programação ou ainda por vir
+function agendaDia(iso){
+  const plans=S.planned.filter(p=>p.date===iso), ses=S.sessions.filter(s=>s.date===iso);
+  const plano=plans.reduce((a,p)=>a+(p.plannedMin||0),0), feito=ses.reduce((a,s)=>a+(s.minutes||0),0);
+  const st = !plans.length ? '' : ses.length ? (feito>=plano?'all':'part') : (iso<todayISO()?'miss':'');
+  return { plans, ses, st, falta:Math.max(0,plano-feito) };
+}
 function viewAgenda(){
   const y=calRef.getFullYear(), mth=calRef.getMonth();
   const first=new Date(y,mth,1), startDow=first.getDay();
@@ -525,25 +533,28 @@ function viewAgenda(){
   for(let i=0;i<startDow;i++) cells.push(null);
   for(let d=1;d<=days;d++) cells.push(d);
   const tISO=todayISO();
+  let progMin=0, perdidoMin=0;   // programado que ainda dá para fazer (de hoje em diante) × programado que passou sem fazer
   const grid=cells.map(d=>{
     if(d===null) return `<div class="cal-cell other"></div>`;
     const iso=`${y}-${pad(mth+1)}-${pad(d)}`;
-    const ses=S.sessions.filter(s=>s.date===iso);
-    const plans=S.planned.filter(p=>p.date===iso);
+    const {ses,plans,st,falta}=agendaDia(iso);
+    if(iso<tISO) perdidoMin+=falta; else progMin+=falta;
     const dots=[...new Set([...ses.map(s=>s.mod),...plans.map(p=>p.mod)])].slice(0,3);
-    return `<div class="cal-cell ${ses.length||plans.length?'has':''} ${iso===tISO?'today':''}" data-day="${iso}">
+    return `<div class="cal-cell ${ses.length||plans.length?'has':''} ${iso===tISO?'today':''} ${st}" data-day="${iso}">
       ${d}
       <div class="cal-dots">${dots.map(m=>`<i style="background:${modById(m).cor}"></i>`).join('')}</div>
     </div>`;
   }).join('');
   const prox = S.planned.filter(p=>p.date>=tISO).sort((a,b)=>a.date.localeCompare(b.date)||String(a.time||'').localeCompare(String(b.time||''))).slice(0,4);
-  // Resumo de horas do mês exibido: já feitas + programadas vs meta de 50h
+  // Resumo de horas do mês exibido: já feitas + o que ainda está programado vs meta do mês
   const mStartISO=`${y}-${pad(mth+1)}-01`, mEndISO=`${y}-${pad(mth+1)}-${pad(days)}`;
   const feitoMin = minutesInRange(mStartISO,mEndISO)+historicInRange(mStartISO,mEndISO)+abonoInRange(mStartISO,mEndISO);
-  const progMin = S.planned.filter(p=>p.date>=mStartISO && p.date<=mEndISO).reduce((a,p)=>a+(p.plannedMin||0),0);
   const projMin = feitoMin+progMin; const metaMin=metaMes()*60;
   const projPct=Math.min(100, projMin/metaMin*100);
   const faltaMin=Math.max(0, metaMin-projMin);
+  const pFeito=Math.min(100, feitoMin/metaMin*100), pProg=Math.min(100-pFeito, progMin/metaMin*100), pPerd=Math.min(100-pFeito-pProg, perdidoMin/metaMin*100);
+  const mesAtual = tISO>=mStartISO && tISO<=mEndISO, passou = tISO>mEndISO;
+  const periodo = mesAtual ? (tISO===mEndISO ? 'hoje' : `de ${+tISO.slice(8)} a ${days}`) : '';
   return `
   <div class="card">
     <div class="cal-head">
@@ -552,21 +563,26 @@ function viewAgenda(){
       <button class="btn soft sm" data-cal="1">›</button>
     </div>
     <div class="cal-grid">${DOW.map(d=>`<div class="cal-dow">${d}</div>`).join('')}${grid}</div>
-    <div class="small muted center" style="margin-top:12px">Toque num dia para programar ou registrar</div>
+    <div class="row small muted" style="gap:14px;margin-top:12px;justify-content:center"><span><i class="lg all"></i> fiz tudo</span><span><i class="lg part"></i> fiz uma parte</span><span><i class="lg miss"></i> não fiz</span></div>
+    <div class="small muted center" style="margin-top:8px">Toque num dia para programar ou registrar</div>
   </div>
 
   <div class="card">
     <div class="row between"><b>${MESES_LONG[mth]}: previsão da meta</b><span class="pill">${projPct.toFixed(0)}%</span></div>
     <div class="progress" style="margin-top:10px;display:flex">
-      <span style="width:${Math.min(100,feitoMin/metaMin*100)}%;background:var(--grad-gold);border-radius:20px 0 0 20px"></span>
-      <span style="width:${Math.min(100-Math.min(100,feitoMin/metaMin*100), progMin/metaMin*100)}%;background:var(--lav);border-radius:0 20px 20px 0"></span>
+      <span style="width:${pFeito}%;background:var(--grad-gold);border-radius:0"></span>
+      <span style="width:${pProg}%;background:var(--lav);border-radius:0"></span>
+      <span style="width:${pPerd}%;background:var(--miss);border-radius:0"></span>
     </div>
-    <div class="row between small" style="margin-top:8px">
-      <span>✅ Já feito: <b>${fmtHnum(feitoMin)}h</b></span>
-      <span>📅 Programado: <b>${fmtHnum(progMin)}h</b></span>
+    <div class="ag-leg small">
+      <div><span><i class="lg" style="background:var(--gold)"></i> Já feito</span><b>${fmtHnum(feitoMin)}h</b></div>
+      <div><span><i class="lg" style="background:var(--lav)"></i> Programado${periodo?` <span class="muted">(${periodo})</span>`:''}</span><b>${fmtHnum(progMin)}h</b></div>
+      <div><span><i class="lg miss"></i> Programado e não feito</span><b>${fmtHnum(perdidoMin)}h</b></div>
     </div>
     <div class="small muted" style="margin-top:8px">
-      ${projMin>=metaMin
+      ${passou
+        ? `Mês encerrado com <b>${fmtHnum(feitoMin)}h</b> de ${metaMes()}h.`
+        : projMin>=metaMin
         ? `Com o que está programado, você alcança as ${metaMes()}h do mês! 🎉 (previsto ${fmtHnum(projMin)}h)`
         : `Feito + programado = <b>${fmtHnum(projMin)}h</b> de ${metaMes()}h. Ainda falta programar <b>${fmtHnum(faltaMin)}h</b> para bater a meta.`}
     </div>

@@ -15,6 +15,7 @@
   --ok:#4caf82;
   --warn:#e6a23c;
   --danger:#e2718e;
+  --miss:#f9cdcd;
   --shadow:0 8px 24px rgba(150,90,140,.12);
   --shadow-sm:0 3px 10px rgba(150,90,140,.10);
   --r:22px;
@@ -287,6 +288,9 @@ textarea{resize:vertical;min-height:70px}
 .cal-cell.sel{border-color:var(--lav-deep);border-width:2px}
 .cal-cell.all{background:#e2f4ea}
 .cal-cell.part{background:#fff6e3}
+.cal-cell.miss,.lg.miss{background:var(--miss)}
+.ag-leg{margin-top:12px;display:grid;gap:7px}
+.ag-leg>div{display:flex;justify-content:space-between;align-items:center}
 .lg{display:inline-block;width:10px;height:10px;border-radius:3px;vertical-align:-1px;margin-right:3px}
 .lg.all{background:#bfe6d0}.lg.part{background:#f6e2b3}
 .remo{display:flex;gap:6px;flex-wrap:wrap}
