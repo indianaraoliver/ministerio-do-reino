@@ -1193,14 +1193,27 @@ function rotinaSemana(){
 }
 
 /* ----- visão MÊS ----- */
+// Primeira marcação (de uma atividade, ou da rotina toda sem id). Dias anteriores ao começo não contam como "não feito".
+function rPrimeiraMarca(id){
+  return Object.keys(S.routine.prog).filter(k=>!id || k.startsWith(id+'|')).map(k=>k.slice(k.lastIndexOf('|')+1)).sort()[0] || '';
+}
+function rInicio(t){ const m=rPrimeiraMarca(t.id); return (t.desde && (!m || t.desde<m)) ? t.desde : (m || rPrimeiraMarca()); }
+// 'all' fez tudo · 'part' fez uma parte · 'miss' o dia passou e não fez nada · '' livre ou ainda por vir
+function rDiaStatus(ev,iso,inicio){
+  if(!ev.length) return '';
+  const feitos=ev.filter(t=>rDone(t,iso)).length;
+  if(feitos===ev.length) return 'all';
+  if(feitos || ev.some(t=>!isDayTask(t) && !isMensal(t) && rProg(t.id,weekKeyOf(parseISO(iso)))>0)) return 'part';
+  return iso<todayISO() && ev.some(t=>inicio[t.id] && inicio[t.id]<=iso) ? 'miss' : '';
+}
 function rotinaMes(){
+  const inicio={}; S.routine.tasks.forEach(t=>{ inicio[t.id]=rInicio(t); });
   const y=rotRef.getFullYear(), m=rotRef.getMonth(), tISO=todayISO();
   const first=new Date(y,m,1), lead=(first.getDay()+6)%7, dim=new Date(y,m+1,0).getDate();
   if(!rotSel || rotSel.slice(0,7)!==`${y}-${pad(m+1)}`) rotSel = tISO.slice(0,7)===`${y}-${pad(m+1)}` ? tISO : `${y}-${pad(m+1)}-01`;
   const cells=[]; for(let i=0;i<lead;i++) cells.push(`<div class="cal-cell other"></div>`);
   for(let d=1; d<=dim; d++){
-    const iso=`${y}-${pad(m+1)}-${pad(d)}`, ev=rEventsOn(iso), feitos=ev.filter(t=>rDone(t,iso)).length;
-    const st = !ev.length ? '' : feitos===ev.length ? 'all' : (feitos? 'part':'');
+    const iso=`${y}-${pad(m+1)}-${pad(d)}`, ev=rEventsOn(iso), st=rDiaStatus(ev,iso,inicio);
     const dots=ev.slice(0,4).map(t=>`<i style="background:${t.cor};${rDone(t,iso)?'':'opacity:.35'}"></i>`).join('');
     cells.push(`<div class="cal-cell rc ${ev.length?'has':''} ${iso===tISO?'today':''} ${iso===rotSel?'sel':''} ${st}" data-rsel="${iso}">
       <span>${d}</span><div class="cal-dots">${dots}</div>${ev.length>4?`<small>+${ev.length-4}</small>`:''}</div>`);
@@ -1219,7 +1232,7 @@ function rotinaMes(){
     </div>
     ${rFilterChips()}
     <div class="cal-grid" style="margin-top:10px">${['S','T','Q','Q','S','S','D'].map(x=>`<div class="cal-dow">${x}</div>`).join('')}${cells.join('')}</div>
-    <div class="row small muted" style="gap:14px;margin-top:10px;justify-content:center"><span><i class="lg all"></i> tudo feito</span><span><i class="lg part"></i> em parte</span></div>
+    <div class="row small muted" style="gap:14px;margin-top:10px;justify-content:center"><span><i class="lg all"></i> tudo feito</span><span><i class="lg part"></i> em parte</span><span><i class="lg miss"></i> não feito</span></div>
   </div>
   <div class="section-title">${selTitle}</div>
   <div class="card" style="padding:12px 14px">${evS.length? evS.map(t=>rEventRow(t,rotSel)).join('') : `<div class="muted small center" style="padding:8px">Nada programado neste dia 🌤️</div>`}</div>
@@ -1303,7 +1316,7 @@ function sheetRoutineTask(id){
     const dm=Math.round(+val('diames')||0);
     if(freq==='mensal' && dm>=1 && dm<=31) obj.diaMes=dm; else delete obj.diaMes;
     if(!obj.hora) delete obj.hora;
-    if(!t) S.routine.tasks.push(obj);
+    if(!t){ obj.desde=todayISO(); S.routine.tasks.push(obj); }
     save(); closeSheet(); toast(t?'Atividade atualizada 🌸':'Atividade adicionada 🌱'); render();
   };
   const del=document.getElementById('delTask'); if(del) del.onclick=()=>{ closeSheet();
