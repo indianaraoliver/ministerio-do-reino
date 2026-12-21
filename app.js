@@ -182,6 +182,16 @@ function runPop(){
   const alvo=el.querySelector('.rcheck')||el; alvo.classList.add('pop');
   const r=alvo.getBoundingClientRect(); confettiAt(r.left+r.width/2, r.top+r.height/2, 16);
 }
+// Preenche os gráficos só quando eles aparecem na tela (ao deslizar): .fx-wait = esperando, .fx-go = animando
+let _fxObs=null;
+function scrollFx(entering){
+  if(_fxObs){ _fxObs.disconnect(); _fxObs=null; }
+  if(!entering || reduzMov() || !('IntersectionObserver' in window)) return;
+  const els=document.querySelectorAll('.fxv'); if(!els.length) return;
+  _fxObs=new IntersectionObserver(es=>es.forEach(e=>{ if(!e.isIntersecting) return;
+    e.target.classList.replace('fx-wait','fx-go'); _fxObs && _fxObs.unobserve(e.target); }), { threshold:.35, rootMargin:'0px 0px -90px 0px' });   // -90px: barra de baixo
+  els.forEach(el=>{ el.classList.add('fx-wait'); _fxObs.observe(el); });
+}
 function runEnterFx(){
   if(route==='ano' && !reduzMov()){ const n=document.getElementById('anoNum'); if(n){ const fim=+n.dataset.v||0, t0=performance.now();
     const iv=setInterval(()=>{ const p=Math.min(1,(performance.now()-t0)/1400), e=1-Math.pow(1-p,3); n.textContent=Math.round(fim*e); if(p>=1) clearInterval(iv); },30); } }
@@ -220,7 +230,7 @@ function render(){
   bindCommon();
   const bind = { timer:bindTimer, agenda:bindAgenda, rotina:bindRotina, metas:bindMetas, ano:bindAno, contatos:bindContatos, stats:()=>{} }[route];
   bind && bind();
-  if(entering) runEnterFx(); runPop(); checkCelebrations();
+  scrollFx(entering); if(entering) runEnterFx(); runPop(); checkCelebrations();
   checkBanners();
 }
 
@@ -753,9 +763,16 @@ function viewAno(){
 
   <div class="section-title">Evolução do ano 📈</div>
   <div class="card">${chartAno()}
-    <div class="small muted center" style="margin-top:6px">Barras = horas de cada mês · linha pontilhada = meta de ${metaMes()}h</div>
+    <div class="mes-leg small muted"><span><i class="lg" style="background:var(--mes-mais)"></i> passou das ${metaMes()}h</span><span><i class="lg" style="background:var(--mes-ok)"></i> fez ${metaMes()}h</span><span><i class="lg" style="background:var(--mes-nao)"></i> não fez</span><span><i class="lg" style="background:var(--mes-and)"></i> mês em andamento</span></div>
+    <div class="small muted center" style="margin-top:6px">Linha pontilhada = meta de ${metaMes()}h por mês</div>
   </div>
   `;
+}
+// Cor do mês pela meta: azul passou · verde cumpriu · vermelho o mês fechou sem cumprir · amarelo mês em andamento
+function corMes(min,key){
+  const meta=metaMes()*60;
+  if(min>=meta) return Math.round(min/6)>metaMes()*10 ? 'var(--mes-mais)' : 'var(--mes-ok)';   // compara como aparece na tela (0,1h)
+  return key<currentMonthKey() ? 'var(--mes-nao)' : 'var(--mes-and)';
 }
 function chartAno(){
   const {start}=serviceYearBounds();
@@ -765,8 +782,8 @@ function chartAno(){
     const d=new Date(start.getFullYear(),start.getMonth()+i,1);
     const key=`${d.getFullYear()}-${pad(d.getMonth()+1)}`;
     const {startISO,endISO}=monthBounds(d);
-    const h=minToH(minutesInRange(startISO,endISO)+historicMin(key)+abonoMin(key));
-    rows.push({ mi:d.getMonth(), h, fut:d>new Date() });
+    const min=minutesInRange(startISO,endISO)+historicMin(key)+abonoMin(key);
+    rows.push({ mi:d.getMonth(), h:minToH(min), cor:corMes(min,key) });
   }
   const maxH=Math.max(meta, ...rows.map(r=>r.h), 1);
   const W=360,H=200,padL=22,padR=8,padT=16,padB=26;
@@ -775,13 +792,12 @@ function chartAno(){
   const bars=rows.map((r,i)=>{
     const cx=padL+slot*i+slot/2, bw=slot*0.62;
     const bh=r.h/maxH*plotH, y=padT+plotH-bh;
-    const col=r.h>=meta?'var(--ok)':(r.fut&&r.h===0?'#ece7ef':'var(--rose)');
-    const vlabel=r.h>0?`<text x="${cx}" y="${y-3}" text-anchor="middle" font-size="7.5" fill="var(--muted)">${r.h.toFixed(0)}</text>`:'';
-    return `<rect x="${cx-bw/2}" y="${y}" width="${bw}" height="${Math.max(0,bh)}" rx="2.5" fill="${col}"/>${vlabel}
+    const vlabel=r.h>0?`<text x="${cx}" y="${y-3}" text-anchor="middle" font-size="7.5" font-weight="700" class="ev-n" style="--i:${i}" fill="${r.cor}">${r.h.toFixed(1).replace('.0','').replace('.',',')}</text>`:'';
+    return `<rect x="${cx-bw/2}" y="${y}" width="${bw}" height="${Math.max(0,bh)}" rx="2.5" fill="${r.cor}" class="ev-b" style="--i:${i};transform-origin:0 ${padT+plotH}px"/>${vlabel}
       <text x="${cx}" y="${H-padB+12}" text-anchor="middle" font-size="7.5" fill="var(--muted)">${MESES[r.mi]}</text>`;
   }).join('');
-  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block">
-    <line x1="${padL}" y1="${yGoal}" x2="${W-padR}" y2="${yGoal}" stroke="var(--gold)" stroke-width="1.3" stroke-dasharray="4 3"/>
+  return `<svg class="fxv" viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block">
+    <line class="ev-l" style="transform-origin:${padL}px 0" x1="${padL}" y1="${yGoal}" x2="${W-padR}" y2="${yGoal}" stroke="var(--gold)" stroke-width="1.3" stroke-dasharray="4 3"/>
     <text x="${W-padR}" y="${Math.max(10,yGoal-3)}" text-anchor="end" font-size="8" fill="#c9a24e">meta ${meta}h</text>
     ${bars}
   </svg>`;
@@ -803,7 +819,7 @@ function previsaoAgendaAno(a){
   }
   const mm=metaMes()*60;
   const linhas=meses.map(x=>{ const pf=Math.min(100,x.feito/mm*100), pp=Math.min(100-pf,x.pr/mm*100), bate=x.tot>=mm;
-    return `<div class="pv-row"><span class="pv-m">${x.nome}</span>
+    return `<div class="pv-row fxv"><span class="pv-m">${x.nome}</span>
       <div class="pv-track"><i style="width:${pf}%;background:var(--grad-gold)"></i><i style="width:${pp}%;background:var(--lav)"></i></div>
       <span class="pv-v ${bate?'ok':''}">${fmtHnum(x.tot)}h${bate?' ✓':''}</span></div>`; }).join('');
   const semProg=meses.filter(x=>x.pr===0 && x.feito<mm).map(x=>x.nome);
@@ -833,10 +849,10 @@ function monthlyBreakdown(a){
     const pct=Math.min(100,h/metaMes()*100);
     const fut = d>new Date();
     const sickMark = isSick(key)?' 🤒':'';
-    html+=`<div class="barline" data-histmonth="${key}" style="cursor:pointer">
+    html+=`<div class="barline fxv" data-histmonth="${key}" style="cursor:pointer">
       <div class="lbl"><span>${MESES[d.getMonth()]} ${String(d.getFullYear()).slice(2)}${sickMark} <span class="muted" style="font-weight:400">✏️</span></span>
-      <span class="${h>=metaMes()?'':'muted'}">${fut&&min===0?'—':fmtHnum(min)+'h'}</span></div>
-      <div class="track"><div class="fill" style="width:${pct}%;background:${h>=metaMes()?'var(--ok)':'var(--grad)'}"></div></div></div>`;
+      <span ${min>0?`style="color:${corMes(min,key)}"`:'class="muted"'}>${fut&&min===0?'—':fmtHnum(min)+'h'}</span></div>
+      <div class="track"><div class="fill" style="width:${pct}%;background:${corMes(min,key)}"></div></div></div>`;
   }
   return html;
 }

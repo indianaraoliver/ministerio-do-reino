@@ -16,6 +16,7 @@
   --warn:#e6a23c;
   --danger:#e2718e;
   --miss:#f9cdcd;
+  --mes-ok:#4caf82; --mes-mais:#3f8fdc; --mes-nao:#e25f5f; --mes-and:#e6b03c;   /* meta do mês */
   --shadow:0 8px 24px rgba(150,90,140,.12);
   --shadow-sm:0 3px 10px rgba(150,90,140,.10);
   --r:22px;
@@ -356,6 +357,17 @@ div.field>.flabel{font-size:13px;font-weight:600;color:var(--muted);margin-botto
 .topbar .crown.wiggle{animation:wiggle .9s ease-in-out 2}
 @keyframes toastIn{0%{transform:translate(-50%,30px) scale(.8);opacity:0}60%{transform:translate(-50%,-4px) scale(1.04);opacity:1}100%{transform:translate(-50%,0);opacity:1}}
 .toast.celebrate{animation:toastIn .5s cubic-bezier(.2,.8,.2,1) both;font-weight:700;background:var(--rose-deep);font-size:15px;max-width:88%;text-align:center}
+/* Gráficos que enchem ao deslizar a tela (classes postas pelo scrollFx) */
+.screen.enter .fx-wait .fill,.screen.enter .fx-wait .pv-track i{animation:none;transform:scaleX(0)}
+.screen.enter .fx-go .fill,.screen.enter .fx-go .pv-track i{animation:growX 1.1s cubic-bezier(.2,.8,.2,1) both;animation-delay:.05s}
+.screen.enter .fx-go .pv-track i+i{animation-delay:.45s}
+.fx-wait .ev-b{transform:scaleY(0)}.fx-wait .ev-n{opacity:0}.fx-wait .ev-l{transform:scaleX(0)}
+@keyframes evUp{0%{transform:scaleY(0)}75%{transform:scaleY(1.04)}100%{transform:scaleY(1)}}
+@keyframes evFade{from{opacity:0}to{opacity:1}}
+.fx-go .ev-l{animation:growX .8s ease-out both}
+.fx-go .ev-b{animation:evUp .9s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(.35s + var(--i)*.13s)}
+.fx-go .ev-n{animation:evFade .4s ease-out both;animation-delay:calc(1s + var(--i)*.13s)}
+.mes-leg{display:flex;flex-wrap:wrap;gap:6px 14px;justify-content:center;margin-top:8px}
 @media (prefers-reduced-motion: reduce){
   .pop,.sheet,.screen.enter .barline .fill,.screen.enter .progress>span,.screen.enter .pv-track i,.screen.enter .donut .arc,.topbar .crown.wiggle,.toast.celebrate{animation:none!important}
   .screen.enter .goal-rem::after{display:none}
