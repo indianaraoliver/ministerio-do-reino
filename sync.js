@@ -20,7 +20,7 @@ function junta(b,l,c,pref,nome){                     // b=base, l=aparelho, c=nu
   if(eqD(c,b)) return l;                             // só o aparelho mudou
   if(l===undefined) return c; if(c===undefined) return l;   // apagado de um lado e alterado do outro: mantém
   const lado = pref==='l' ? l : c;
-  if(nome==='timerState') return lado;               // o cronômetro só faz sentido inteiro
+  if(nome==='timerState'||nome==='cron') return lado;   // o cronômetro só faz sentido inteiro
   if(Array.isArray(l)&&Array.isArray(c)){
     const L=porChave(l), C=porChave(c), B=porChave(Array.isArray(b)?b:[])||new Map(); if(!L||!C) return lado;
     const out=[]; for(const k of new Set([...(pref==='l'?L:C).keys(),...(pref==='l'?C:L).keys()])){ const v=junta(B.get(k),L.get(k),C.get(k),pref); if(v!==undefined) out.push(v); }
@@ -37,6 +37,9 @@ const semHora = s => Object.assign({},s,{ meta:Object.assign({},s.meta,{updatedA
 const mesmoConteudo = (a,b) => eqD(semHora(a),semHora(b));
 const horaDe = s => (s && s.meta && s.meta.updatedAt) || '';
 function juntaEstados(base,local,nuvem){
+  if(local.casa && nuvem.casa && !!local.casa.novo!==!!nuvem.casa.novo){   // lista inicial intocada nunca passa por cima da que já foi usada
+    if(local.casa.novo) local=Object.assign({},local,{casa:nuvem.casa}); else nuvem=Object.assign({},nuvem,{casa:local.casa});
+  }
   const m=junta(base,local,nuvem, horaDe(local)>=horaDe(nuvem)?'l':'c');
   if(m.goals && Array.isArray(m.goals.items)){       // metas padrão criadas em dois aparelhos: não repete
     const vistas=new Set(); m.goals=Object.assign({},m.goals,{ items:m.goals.items.filter(g=>{ const k=JSON.stringify([g.ano,g.titulo,g.area,g.nota||'']); if(vistas.has(k)) return false; vistas.add(k); return true; }) });

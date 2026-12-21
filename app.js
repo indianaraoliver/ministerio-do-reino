@@ -239,15 +239,13 @@ function celebrate(msg){
 function render(){
   applyTheme();
   if(!S.settings.onboardingDone){ renderOnboarding(); chromeEl().innerHTML=''; return; }
-  const views = { timer:viewTimer, agenda:viewAgenda, rotina:viewRotina, metas:viewMetas, ano:viewAno, contatos:viewContatos, stats:viewStats };
+  const views = { timer:viewTimer, agenda:viewAgenda, rotina:viewRotina, metas:viewMetas, ano:viewAno, contatos:viewContatos, casa:viewCasa };
   const view = views[route] || viewTimer;
   const entering = route!==_lastRoute; _lastRoute=route;
   app().innerHTML = topbar() + `<div class="screen ${entering?'enter':''}">${view()}</div>`;
-  const nv=document.querySelector('.nav'), pl=nv&&nv.querySelector('.nav-pill'), navAntes=pl?{ x:pl.offsetLeft, w:pl.offsetWidth, s:nv.scrollLeft }:null;
   chromeEl().innerHTML = nav() + fabFor();   // barra e botão + no nível da página (ficam fixos de verdade)
-  navFx(navAntes);
   bindCommon();
-  const bind = { timer:bindTimer, agenda:bindAgenda, rotina:bindRotina, metas:bindMetas, ano:bindAno, contatos:bindContatos, stats:()=>{} }[route];
+  const bind = { timer:bindTimer, agenda:bindAgenda, rotina:bindRotina, metas:bindMetas, ano:bindAno, contatos:bindContatos, casa:bindCasa }[route];
   bind && bind();
   riseFx(entering); scrollFx(entering||_reFx); _reFx=false; if(entering) runEnterFx(); runPop(); checkCelebrations();
   checkBanners();
@@ -260,24 +258,13 @@ function topbar(){
                  metas:['Minhas Metas','O que eu quero viver neste ano 🌟'],
                  ano:['Ano de Serviço','Rumo às '+metaAno()+' horas'],
                  contatos:['Estudos e Revisitas','Cuide de cada pessoa'],
-                 stats:['Estatísticas','Equilíbrio no serviço'] };
+                 casa:['Minha Casa','Um pouquinho por dia, sem acumular 🏠'] };
   const [t,s]=titles[route]||titles.timer;
   return `<div class="topbar"><span class="crown">👑</span><h1>${t}</h1><div class="sub">${s}</div></div>`;
 }
-// Botão colorido da seção atual: desliza da seção anterior até a nova
-function navFx(antes){
-  const n=document.querySelector('.nav'); if(!n) return; const p=n.querySelector('.nav-pill'), a=n.querySelector('a.active'); if(!a){ p.style.display='none'; return; }
-  const x=a.offsetLeft, w=a.offsetWidth, meio=x-(n.clientWidth-w)/2;
-  if(antes && antes.x!==x && !reduzMov()){
-    n.scrollLeft=antes.s; p.style.left=antes.x+'px'; p.style.width=antes.w+'px'; void p.offsetWidth;
-    p.classList.add('vai'); a.classList.add('chegou'); n.scrollTo({ left:meio, behavior:'smooth' });
-  } else n.scrollLeft = antes ? Math.max(antes.s,0) : meio;
-  p.style.left=x+'px'; p.style.width=w+'px';
-}
-window.addEventListener('resize',()=>navFx(null));
 function nav(){
-  const items=[['timer','⏱️','Início'],['agenda','📅','Agenda'],['rotina','📋','Rotina'],['metas','🌟','Metas'],['ano','🎯','Ano'],['contatos','👥','Pessoas'],['stats','📊','Balanço']];
-  return `<div class="nav"><span class="nav-pill"></span>${items.map(([r,i,l])=>
+  const items=[['timer','⏱️','Início'],['agenda','📅','Agenda'],['rotina','📋','Rotina'],['metas','🌟','Metas'],['ano','🎯','Ano'],['contatos','👥','Pessoas'],['casa','🏠','Casa']];
+  return `<div class="nav">${items.map(([r,i,l])=>
     `<a data-go="${r}" class="${route===r?'active':''}" ${route===r?'aria-current="page"':''}><span class="ico">${i}</span>${l}</a>`).join('')}</div>`;
 }
 function fabFor(){
@@ -1604,46 +1591,6 @@ function sheetAddHistory(id){
     c.history.unshift({date:val('f-date'),note:val('f-note').trim()||'Visita realizada'});
     save(); closeSheet(); toast('Registrado 🌸'); render();
   };
-}
-
-/* ================================================================
-   TELA 5 — ESTATÍSTICAS / BALANÇO
-   ================================================================ */
-function viewStats(){
-  const a=anoStats();
-  const porMod={}; MODALIDADES.forEach(m=>porMod[m.id]=0);
-  sessionsInRange(a.startISO,a.endISO).forEach(s=>porMod[s.mod]=(porMod[s.mod]||0)+s.minutes);
-  const total=Object.values(porMod).reduce((x,y)=>x+y,0);
-  const ativos=MODALIDADES.filter(m=>porMod[m.id]>0).length;
-  const arr=MODALIDADES.map(m=>({m,min:porMod[m.id],pct:total?porMod[m.id]/total*100:0})).sort((x,y)=>y.min-x.min);
-  // índice de diversidade (0-100): quão distribuído entre as 6 modalidades
-  const N=MODALIDADES.length;
-  const diversidade = total? Math.round((1 - Math.sqrt(arr.reduce((a,x)=>a+Math.pow(x.pct/100 - 1/N,2),0)/(1-1/N)))*100):0;
-  const maior=arr[0];
-  let msg;
-  if(!total) msg={emo:'🌱',t:'Comece a registrar para ver seu equilíbrio aqui.'};
-  else if(diversidade>=70) msg={emo:'🌈',t:`Belo equilíbrio! Você atua bem em ${ativos} modalidades. Continue variando.`};
-  else if(maior.pct>55) msg={emo:'⚖️',t:`Você está bastante concentrada em <b>${maior.m.nome}</b> (${maior.pct.toFixed(0)}%). Que tal experimentar outra modalidade esta semana?`};
-  else msg={emo:'👍',t:`Boa variedade se formando. Tente incluir as modalidades menos usadas.`};
-
-  const menos=arr.filter(x=>x.min===0).map(x=>x.m);
-  return `
-  <div class="card center">
-    <div class="small muted">Diversidade no serviço</div>
-    <div class="big-num" style="color:var(--lav-deep)">${diversidade}<span style="font-size:18px">/100</span></div>
-    <div class="progress" style="margin-top:10px"><span style="width:${diversidade}%;background:var(--grad)"></span></div>
-    <div class="small muted" style="margin-top:6px">${ativos} de ${MODALIDADES.length} modalidades ativas</div>
-  </div>
-  <div class="banner"><span class="emo">${msg.emo}</span><div class="txt">${msg.t}</div></div>
-  <div class="section-title">Distribuição (ano ${a.label})</div>
-  <div class="card">
-    ${total? arr.map(x=>`<div class="barline">
-        <div class="lbl"><span>${ic(x.m)} ${x.m.nome}</span><span class="muted">${x.min?fmtH(x.min):'—'} · ${x.pct.toFixed(0)}%</span></div>
-        <div class="track"><div class="fill" style="width:${x.pct}%;background:${x.m.cor}"></div></div></div>`).join('')
-      : `<div class="empty"><span class="emo">📊</span>Sem dados ainda.</div>`}
-  </div>
-  ${menos.length&&total?`<div class="banner"><span class="emo">💡</span><div class="txt">Você ainda não registrou: <b>${menos.map(m=>m.nome).join(', ')}</b>. Uma pequena participação já ajuda no equilíbrio!</div></div>`:''}
-  `;
 }
 
 /* ================================================================

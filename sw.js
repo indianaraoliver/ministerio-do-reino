@@ -2,9 +2,9 @@
    Correção DEFINITIVA do erro do Safari "Response served by service worker has redirections":
    toda resposta é reconstruída SEM a marca de redirecionamento antes de ser guardada/entregue.
    A cada publicação: subir V (igual ao ?v= do index.html) e CACHE. */
-const V = '20';
-const CACHE = 'ministerio-v21';
-const ESSENCIAL = ['./', './supabase.min.js?v=2.119.2', ...['styles.css','config.js','cloud.js','sync.js','app.js'].map(f => './' + f + '?v=' + V)];
+const V = '21';
+const CACHE = 'ministerio-v22';
+const ESSENCIAL = ['./', './supabase.min.js?v=2.119.2', ...['styles.css','config.js','cloud.js','sync.js','casa.js','app.js'].map(f => './' + f + '?v=' + V)];
 const EXTRA = ['./manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-180.png'];
 
 // Reconstrói a resposta sem a flag `redirected` (o que causa o erro no Safari)
